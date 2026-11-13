@@ -220,6 +220,10 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
 .fg-bar.on{border-style:solid;border-color:var(--normal);background:var(--normal-bg)}
 .fg-bar .info{flex:1;min-width:200px}
 .v.neg{color:var(--danger)}
+.fg-pick{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height:260px;overflow:auto;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)}
+.fg-pick label{display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer}
+.fg-sum{margin:6px 0;color:var(--text)}
+.fg-sum.err{color:var(--danger)}
 @media (max-width:760px){
   .chat{width:calc(100vw - 24px);right:12px;bottom:12px}
   .day-grid{grid-template-columns:1fr}
@@ -725,7 +729,7 @@ async function syncLiveops() {
     part.forEach(([d, v]) => synced.liveops.set(d, lvSig(v)));
   }
 }
-const fgSig = v => JSON.stringify([v.at, v.min]);
+const fgSig = v => JSON.stringify([v.at, v.min, v.dias || null]);
 async function syncFolgas() {
   const cur = state.folgas;
   const del = [...synced.folgas.keys()].filter(d => !cur[d]);
@@ -736,7 +740,7 @@ async function syncFolgas() {
     del.forEach(d => synced.folgas.delete(d));
   }
   if (up.length) {
-    const { error } = await sb.from('folgas').upsert(up.map(([d, v]) => ({ user_id: user.id, data: d, minutos: v.min, marcado_em: new Date(v.at).toISOString() })));
+    const { error } = await sb.from('folgas').upsert(up.map(([d, v]) => ({ user_id: user.id, data: d, minutos: v.min, dias: v.dias || null, marcado_em: new Date(v.at).toISOString() })));
     if (error) throw error;
     up.forEach(([d, v]) => synced.folgas.set(d, fgSig(v)));
   }
@@ -831,7 +835,7 @@ async function loadAll() {
   state.liveops = {};
   for (const l of lvs) state.liveops[l.data] = { at: Date.parse(l.marcado_em), normal: l.normal_min, extra: l.excedente_min };
   state.folgas = {};
-  for (const f of fgs) state.folgas[f.data] = { at: Date.parse(f.marcado_em), min: f.minutos };
+  for (const f of fgs) state.folgas[f.data] = { at: Date.parse(f.marcado_em), min: f.minutos, dias: f.dias || null };
   const r = runR.data;
   state.running = r ? { ticket: r.chamado, desc: r.descricao, date: r.data, start: r.inicio, ts: Date.parse(r.iniciado_em) } : null;
 
@@ -1206,18 +1210,22 @@ function heBank(ym, fresh) {
   const segs = segsInRange(ym + '-01', monthEnd(ym), '').filter(s => s.type !== 'Normal')
     .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.start - b.start);
   const items = segs.map(s => ({ seg: s, dur: s.end - s.start, used: [] }));
-  const folgas = Object.keys(state.folgas).filter(d => d.slice(0, 7) === ym).sort()
-    .map(d => ({ date: d, min: state.folgas[d].min, from: [], missing: 0 }));
-  let i = 0, free = items.length ? items[0].dur : 0;
+  const folgas = Object.keys(state.folgas).filter(d => d.slice(0, 7) === ym)
+    .map(d => ({ date: d, min: state.folgas[d].min, dias: state.folgas[d].dias || null, at: state.folgas[d].at || 0, from: [], missing: 0 }))
+    .sort((x, y) => x.at - y.at || (x.date < y.date ? -1 : 1));
+  items.forEach(it => { it.free = it.dur; });
+  // cada folga consome as HE mais antigas ainda livres, só dos dias escolhidos para ela
   for (const f of folgas) {
     let need = f.min;
-    while (need > 0 && i < items.length) {
-      const take = Math.min(free, need);
-      if (take > 0) { items[i].used.push({ date: f.date, min: take }); f.from.push({ seg: items[i].seg, min: take }); need -= take; free -= take; }
-      if (free <= 0) { i++; free = i < items.length ? items[i].dur : 0; }
+    for (const it of items) {
+      if (need <= 0) break;
+      if (f.dias && !f.dias.includes(it.seg.date)) continue;
+      const take = Math.min(it.free, need);
+      if (take > 0) { it.used.push({ date: f.date, min: take }); f.from.push({ seg: it.seg, min: take }); need -= take; it.free -= take; }
     }
     f.missing = need;
   }
+  folgas.sort((x, y) => x.date < y.date ? -1 : 1);
   const byKey = new Map(items.map(it => [segKey(it.seg), it]));
   const usedByDate = {};
   items.forEach(it => { const u = it.used.reduce((a, x) => a + x.min, 0); if (u) usedByDate[it.seg.date] = (usedByDate[it.seg.date] || 0) + u; });
@@ -1255,11 +1263,54 @@ function folgaPreview(date) {
   if (had) state.folgas[date] = had; else delete state.folgas[date];
   return { f: b.folgas.find(x => x.date === date), saldoDepois: b.saldo };
 }
-async function setFolga(date, on) {
+// HE livres por dia do mês, sem contar a folga do próprio dia.
+function heFreeByDay(ym, skipDate) {
+  const had = state.folgas[skipDate];
+  if (had) delete state.folgas[skipDate];
+  const b = heBank(ym, true);
+  if (had) state.folgas[skipDate] = had;
+  const m = new Map();
+  b.items.forEach(it => { if (it.free > 0) m.set(it.seg.date, (m.get(it.seg.date) || 0) + it.free); });
+  return [...m.entries()].sort((x, y) => x[0] < y[0] ? -1 : 1);
+}
+// Pop-up de confirmação com os dias de HE já marcados. Devolve os dias escolhidos ou null.
+function folgaPicker(date) {
+  const ym = date.slice(0, 7), j = state.config.jornada, dias = heFreeByDay(ym, date);
+  return new Promise(res => {
+    const ov = document.createElement('div');
+    ov.className = 'modal-ov';
+    ov.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><h3>Folga remunerada</h3><div class="modal-body">
+      ${fmtDate(date)} (${dowName(date)}) vira folga remunerada e usa ${fmtDur(j)} de HE de ${monthLabel(ym)}. Desmarque os dias de HE que não devem entrar; dos marcados, o programa usa as horas mais antigas primeiro.
+      <div class="fg-pick">${dias.length ? dias.map(([d, m]) => `<label><input type="checkbox" data-fgd="${d}" checked> <span><b>${fmtDate(d).slice(0, 5)}</b> ${DOW_SHORT[fromISO(d).getDay()]} <span class="muted">· ${fmtDur(m)} de HE livre</span></span></label>`).join('') : '<span class="muted">Sem HE livre no mês.</span>'}</div>
+      <div class="fg-sum small"></div>
+      <div class="small">No ${esc(toolName())}, lance o dia como ${hoursLabel(j)} trabalhadas e não lance as HE usadas.</div>
+    </div><div class="modal-actions"><button class="btn" data-a="x">Cancelar</button><button class="btn primary" data-a="ok">Marcar folga</button></div></div>`;
+    const sel = () => [...ov.querySelectorAll('[data-fgd]')].filter(x => x.checked).map(x => x.dataset.fgd);
+    const upd = () => {
+      const ds = sel(), tot = dias.filter(([d]) => ds.includes(d)).reduce((acc, [, m]) => acc + m, 0);
+      const okBtn = ov.querySelector('[data-a=ok]'), sum = ov.querySelector('.fg-sum');
+      okBtn.disabled = tot < j;
+      if (tot < j) { sum.className = 'fg-sum small err'; sum.textContent = `Marcado: ${fmtDur(tot)} de HE. Faltam ${fmtDur(j - tot)} para a folga.`; return; }
+      state.folgas[date] = { at: Date.now(), min: j, dias: ds };
+      const f = heBank(ym, true).folgas.find(x => x.date === date);
+      delete state.folgas[date];
+      sum.className = 'fg-sum small';
+      sum.textContent = `Marcado: ${fmtDur(tot)} de HE. Vai usar: ${fromText(f)}. Saldo depois: ${fmtSigned(heBank(ym, true).saldo - j)}.`;
+    };
+    const close = v => { ov.remove(); res(v); };
+    ov.addEventListener('change', upd);
+    ov.addEventListener('click', e => { const act = e.target.dataset && e.target.dataset.a; if (act === 'ok' && !e.target.disabled) close(sel()); else if (act === 'x') close(null); });
+    ov.addEventListener('keydown', e => { if (e.key === 'Escape') close(null); });
+    document.body.appendChild(ov);
+    upd();
+    ov.querySelector('[data-a=x]').focus();
+  });
+}
+async function setFolga(date, on, dias) {
   if (on) {
     const err = folgaError(date);
     if (err) { toast(err); return err; }
-    state.folgas[date] = { at: Date.now(), min: state.config.jornada };
+    state.folgas[date] = { at: Date.now(), min: state.config.jornada, dias: dias || null };
   } else delete state.folgas[date];
   await saveFolgas();
   renderAll();
@@ -1285,11 +1336,8 @@ async function folgaBarClick(e) {
   if (e.target.id === 'fgOn') {
     const err = folgaError(date);
     if (err) { toast(err); return; }
-    const p = folgaPreview(date);
-    const ok = await modal('Folga remunerada',
-      `${fmtDate(date)} (${dowName(date)}) vira folga remunerada.<br>Usa ${fmtDur(p.f.min)} de HE de ${monthLabel(date.slice(0, 7))}: ${esc(fromText(p.f))}.<br>Saldo de HE depois: <strong>${fmtSigned(p.saldoDepois)}</strong>.<br><br>No ${esc(toolName())}, lance o dia como ${hoursLabel(p.f.min)} trabalhadas e não lance essas HE.`,
-      [{ label: 'Cancelar', value: false }, { label: 'Marcar folga', value: true, cls: 'primary' }]);
-    if (ok && !(await setFolga(date, true))) toast('Folga remunerada marcada');
+    const dias = await folgaPicker(date);
+    if (dias && !(await setFolga(date, true, dias))) toast('Folga remunerada marcada');
   } else if (e.target.id === 'fgOff') {
     const ok = await modal('Desmarcar folga', `A folga de ${fmtDate(date)} sai e as HE usadas nela voltam para o saldo do mês.${state.liveops[date] ? `<br>O dia já estava marcado como lançado no ${esc(toolName())}; ele vai aparecer como alterado.` : ''}`,
       [{ label: 'Cancelar', value: false }, { label: 'Desmarcar', value: true, cls: 'stop' }]);
@@ -1766,35 +1814,53 @@ function renderReport() {
   renderChart();
   const segs = segsInRange(r.from, r.to, r.ticket);
   const t = totalsOf(segs);
+  // HE usadas em folga saem do excedente; a folga entra como horas normais (é o que vai para o Liveops)
+  const usedOf = s => { if (s.type === 'Normal') return 0; const it = heBank(s.date.slice(0, 7)).byKey.get(segKey(s)); return it ? it.used.reduce((acc, x) => acc + x.min, 0) : 0; };
+  const segsN = segs.map(s => { const u = usedOf(s); return u ? { ...s, end: s.end - u, used: u } : s; });
+  const fgIn = r.ticket ? [] : Object.keys(state.folgas).filter(d => d >= r.from && d <= r.to).sort();
+  const fgMin = fgIn.reduce((acc, d) => acc + state.folgas[d].min, 0);
+  const usedTot = segsN.reduce((acc, s) => acc + (s.used || 0), 0);
+  t.normal += fgMin; t.extra -= usedTot;
   $('#rKpis').innerHTML = `
-    <div class="kpi normal"><div class="lbl">Normal</div><div class="val">${fmtDur(t.normal)}</div><div class="sub">${fmtDec(t.normal)} h</div></div>
-    <div class="kpi extra"><div class="lbl">Excedente</div><div class="val">${fmtDur(t.extra)}</div><div class="sub">${fmtDec(t.extra)} h</div></div>
+    <div class="kpi normal"><div class="lbl">Normal</div><div class="val">${fmtDur(t.normal)}</div><div class="sub">${fmtDec(t.normal)} h${fgMin ? ` · inclui ${fmtDur(fgMin)} de folga` : ''}</div></div>
+    <div class="kpi extra"><div class="lbl">Excedente</div><div class="val">${fmtDur(t.extra)}</div><div class="sub">${fmtDec(t.extra)} h${usedTot ? ` · ${fmtDur(usedTot)} usadas em folga` : ''}</div></div>
     <div class="kpi"><div class="lbl">Total</div><div class="val">${fmtDur(t.normal + t.extra)}</div><div class="sub">${fmtDec(t.normal + t.extra)} h</div></div>
     <div class="kpi"><div class="lbl">Pendentes no ${esc(toolName())}</div><div class="val">${pendingLiveops(r.from, r.to).length}</div><div class="sub">de ${new Set(segs.map(s => s.date)).size} dia(s) com horas</div></div>`;
   if (!segs.length) { $('#rTable').innerHTML = '<div class="empty">Nenhum apontamento no período.</div>'; return; }
 
   if (r.group === 'detalhe') {
     let html = `<table><thead><tr><th>Data</th><th>Dia</th><th>Início</th><th>Fim</th><th class="num">Duração</th><th>Chamado</th><th>Tipo</th><th>Motivo</th><th>Descrição</th></tr></thead><tbody>`;
-    for (const s of segs) html += `<tr><td class="num">${fmtDate(s.date)}</td><td>${DOW_SHORT[fromISO(s.date).getDay()]}</td><td class="num">${fmtMin(s.start)}</td><td class="num">${fmtMin(s.end)}</td><td class="num">${fmtDur(s.end - s.start)}</td><td>${esc(s.ticket)}</td><td><span class="badge ${s.type === 'Normal' ? 'normal' : 'extra'}">${s.type}</span></td><td>${esc(s.reason)}</td><td>${esc(s.desc)}</td></tr>`;
+    for (const s of segsN) html += `<tr><td class="num">${fmtDate(s.date)}</td><td>${DOW_SHORT[fromISO(s.date).getDay()]}</td><td class="num">${fmtMin(s.start)}</td><td class="num">${fmtMin(s.end)}</td><td class="num">${fmtDur(s.end - s.start)}</td><td>${esc(s.ticket)}</td><td><span class="badge ${s.type === 'Normal' ? 'normal' : 'extra'}">${s.type}</span></td><td>${esc(s.reason)}${s.used ? ` <span class="badge folga">${esc(heUseText(s))}</span>` : ''}</td><td>${esc(s.desc)}</td></tr>`;
+    for (const d of fgIn) html += `<tr><td class="num">${fmtDate(d)}</td><td>${DOW_SHORT[fromISO(d).getDay()]}</td><td></td><td></td><td class="num">${fmtDur(state.folgas[d].min)}</td><td></td><td><span class="badge folga">Folga remunerada</span></td><td>Normal no ${esc(toolName())}</td><td></td></tr>`;
     html += `<tr class="total"><td colspan="4">Total</td><td class="num">${fmtDur(t.normal + t.extra)}</td><td colspan="4"></td></tr></tbody></table>`;
     $('#rTable').innerHTML = html; return;
   }
   let groups, head;
   if (r.group === 'dia') {
     head = 'Dia';
-    groups = groupSegs(segs, s => s.date, s => { const i = dayInfo(s.date); return `${fmtDate(s.date)} · ${DOW_SHORT[fromISO(s.date).getDay()]}${i.kind !== 'util' ? ` <span class="badge ${i.kind}">${esc(i.short)}</span>` : ''}`; });
+    groups = groupSegs(segsN, s => s.date, s => { const i = dayInfo(s.date); return `${fmtDate(s.date)} · ${DOW_SHORT[fromISO(s.date).getDay()]}${i.kind !== 'util' ? ` <span class="badge ${i.kind}">${esc(i.short)}</span>` : ''}`; });
     if (!r.ticket) Object.keys(state.folgas).filter(d => d >= r.from && d <= r.to && !groups.some(g => g.key === d))
-      .forEach(d => groups.push({ key: d, label: `${fmtDate(d)} · ${DOW_SHORT[fromISO(d).getDay()]} <span class="badge folga">Folga remunerada</span>`, normal: 0, extra: 0, folga: true }));
+      .forEach(d => groups.push({ key: d, label: `${fmtDate(d)} · ${DOW_SHORT[fromISO(d).getDay()]} <span class="badge folga">Folga remunerada</span>`, normal: state.folgas[d].min, extra: 0, folga: true }));
     groups.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   } else if (r.group === 'chamado') {
     head = 'Chamado';
-    groups = groupSegs(segs, s => s.ticket, s => esc(s.ticket));
+    groups = groupSegs(segsN, s => s.ticket, s => esc(s.ticket));
+    if (fgMin) groups.push({ key: '\uffff', label: '<span class="badge folga">Folga remunerada</span>', normal: fgMin, extra: 0 });
   } else if (r.group === 'semana') {
     head = 'Semana';
-    groups = groupSegs(segs, s => mondayOf(s.date), s => { const mo = mondayOf(s.date); return `${fmtDate(mo).slice(0, 5)} a ${fmtDate(addDays(mo, 6))}`; });
+    groups = groupSegs(segsN, s => mondayOf(s.date), s => { const mo = mondayOf(s.date); return `${fmtDate(mo).slice(0, 5)} a ${fmtDate(addDays(mo, 6))}`; });
   } else {
     head = 'Mês';
-    groups = groupSegs(segs, s => s.date.slice(0, 7), s => { const [y, m] = s.date.split('-'); return `${MONTHS[+m-1]}/${y}`; });
+    groups = groupSegs(segsN, s => s.date.slice(0, 7), s => { const [y, m] = s.date.split('-'); return `${MONTHS[+m-1]}/${y}`; });
+  }
+  if (r.group === 'semana' || r.group === 'mes') for (const d of fgIn) {
+    const k = r.group === 'mes' ? d.slice(0, 7) : mondayOf(d);
+    let g = groups.find(x => x.key === k);
+    if (!g) {
+      g = { key: k, label: r.group === 'mes' ? `${MONTHS[+d.slice(5, 7) - 1]}/${d.slice(0, 4)}` : `${fmtDate(k).slice(0, 5)} a ${fmtDate(addDays(k, 6))}`, normal: 0, extra: 0 };
+      groups.push(g); groups.sort((x, y) => x.key < y.key ? -1 : 1);
+    }
+    g.normal += state.folgas[d].min;
   }
   const isDay = r.group === 'dia';
   const lvCell = date => { const lv = lvStatus(date); return lv.done ? (lv.changed ? '<span class="badge warn">Alterado</span>' : '<span class="badge normal">Lançado</span>') : '<span class="badge extra">Pendente</span>'; };
@@ -2446,11 +2512,15 @@ async function folgaFromChat(raw, today, on) {
     ? `<li><b>${fmtDate(x.d).slice(0, 5)}</b> fica de fora: ${esc(x.err)}</li>`
     : `<li><b>${fmtDate(x.d).slice(0, 5)} ${DOW_SHORT[fromISO(x.d).getDay()]}</b>: usa ${esc(fromText(x.p.f))}. Saldo depois: ${fmtSigned(x.p.saldoDepois)}</li>`).join('')}</ul>`;
   if (!ok.length) return bot(`Não consegui marcar a folga.${list}`);
-  bot(`<strong>Folga remunerada — confere?</strong>${list}<span class="muted small">No ${esc(toolName())}, lance cada dia como ${hoursLabel(state.config.jornada)} trabalhadas e não lance essas HE.</span>`, [
+  bot(`<strong>Folga remunerada — confere?</strong>${list}<span class="muted small">Ao confirmar, abro a lista de dias de HE de cada folga para você conferir.</span>`, [
     { label: `Confirmar ${ok.length} folga(s)`, cls: 'primary', onClick: async () => {
       const feitos = [];
-      for (const x of ok) { if (!folgaError(x.d)) { state.folgas[x.d] = { at: Date.now(), min: state.config.jornada }; feitos.push(x.d); } }
-      if (!feitos.length) return bot('Não gravei: o saldo de HE mudou e não cobre mais a folga.');
+      for (const x of ok) {
+        if (folgaError(x.d)) continue;
+        const dias = await folgaPicker(x.d);
+        if (dias) { state.folgas[x.d] = { at: Date.now(), min: state.config.jornada, dias }; feitos.push(x.d); }
+      }
+      if (!feitos.length) return bot('Não marquei nenhuma folga.');
       await saveFolgas();
       state.selDate = feitos[0]; state.calMonth = feitos[0].slice(0, 7);
       renderAll();
@@ -2530,8 +2600,12 @@ function handleChat(raw) {
 
 
 /* ================= Novidades (changelog) ================= */
-const APP_VERSION = '7.3';
+const APP_VERSION = '7.4';
 const CHANGELOG = [
+  { v: '7.4', data: '13/11/2026', itens: [
+    'Relatórios descontam do excedente as HE usadas em folga e somam a folga às horas normais, como vai para o Liveops. Os cartões mostram quanto foi usado em folga.',
+    'Ao marcar uma folga, o pop-up lista os dias de HE do mês já marcados; desmarque os que não devem ser usados. O botão só libera com HE suficiente.'
+  ] },
   { v: '7.3', data: '13/11/2026', itens: [
     'Folga remunerada: um dia útil sem apontamentos pode virar folga paga com 8h de HE do próprio mês, das mais antigas para as mais recentes. Sem saldo suficiente, o programa recusa.',
     'Saldo de HE na aba Dia, no quadro "HE e folgas remuneradas" dos Relatórios e no chat ("saldo de HE", "folga dia 24/11", "desmarcar folga dia 24/11").',
