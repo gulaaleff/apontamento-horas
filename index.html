@@ -213,6 +213,13 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
 .lv-bar label{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
 .lv-bar input{width:18px;height:18px}
 .cal .d .h.lv::before{content:"✓ ";color:var(--normal);font-weight:700}
+.badge.folga{background:var(--normal-bg);color:var(--normal)}
+.cal .d.folga{background:var(--normal-bg)}
+.cal .d.folga .h{color:var(--normal);font-weight:600}
+.fg-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 12px;margin-bottom:10px;border-radius:var(--radius);border:1px dashed var(--border);background:var(--surface)}
+.fg-bar.on{border-style:solid;border-color:var(--normal);background:var(--normal-bg)}
+.fg-bar .info{flex:1;min-width:200px}
+.v.neg{color:var(--danger)}
 @media (max-width:760px){
   .chat{width:calc(100vw - 24px);right:12px;bottom:12px}
   .day-grid{grid-template-columns:1fr}
@@ -231,24 +238,8 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
     <div data-view="loading"><p class="muted">Carregando seus dados…</p></div>
     <div data-view="login" hidden>
       <form id="loginForm" autocomplete="on">
-        <label>E-mail<input type="email" id="loginEmail" required autocomplete="username"></label>
-        <label>Senha<input type="password" id="loginPass" required autocomplete="current-password"></label>
+        <label>E-mail<input type="email" id="loginEmail" required autocomplete="email"></label>
         <button class="btn primary" id="loginBtn">Entrar</button>
-        <a href="#" id="forgotLink">Esqueci minha senha</a>
-      </form>
-    </div>
-    <div data-view="reset" hidden>
-      <form id="resetForm">
-        <label>E-mail da conta<input type="email" id="resetEmail" required></label>
-        <button class="btn primary">Enviar link</button>
-        <a href="#" id="backLogin">Voltar para o login</a>
-      </form>
-    </div>
-    <div data-view="newpass" hidden>
-      <form id="newPassForm">
-        <label>Nova senha<input type="password" id="newPass" required minlength="8" autocomplete="new-password"></label>
-        <label>Repita a nova senha<input type="password" id="newPass2" required minlength="8" autocomplete="new-password"></label>
-        <button class="btn primary">Salvar nova senha</button>
       </form>
     </div>
     <div id="authMsg" class="msg"></div>
@@ -296,6 +287,7 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
           <span><i style="background:var(--weekend-bg);border:1px solid var(--border)"></i>Fim de semana</span>
           <span><i style="background:var(--holiday-bg)"></i>Feriado</span>
           <span><i style="background:var(--extra)"></i>Com excedente</span>
+          <span><i style="background:var(--normal-bg);border:1px solid var(--normal)"></i>Folga remunerada</span>
           <span><b style="color:var(--normal)">✓</b> <span id="legendTool">Lançado no Liveops</span></span>
         </div>
         <div id="calHolidays" class="small muted" style="margin-top:10px"></div>
@@ -316,6 +308,7 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
           <label><input type="checkbox" id="lvCheck"> <span id="lvLabel">Horas deste dia apontadas no Liveops</span></label>
           <span id="lvInfo" class="small muted"></span>
         </div>
+        <div class="fg-bar" id="fgBar" hidden></div>
 
         <div class="card">
           <h2>Apontamentos do dia</h2>
@@ -378,6 +371,7 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
       <div class="card" id="rGoal"></div>
       <div class="card" id="rPend"></div>
     </div>
+    <div class="card" id="rBank"></div>
     <div class="card">
       <h2>Comparação mensal</h2>
       <div class="chart-ctl">
@@ -547,6 +541,7 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
     <button class="chip" data-fill="2h de HE hoje">HE hoje</button>
     <button class="chip" data-send="quanto apontei hoje?">Meu dia</button>
     <button class="chip" data-send="pendentes no liveops">Pendentes</button>
+    <button class="chip" data-send="saldo de HE">Saldo HE</button>
     <button class="chip" data-send="ajuda">Ajuda</button>
   </div>
   <form class="chat-form" id="chatForm" autocomplete="off">
@@ -645,7 +640,7 @@ const hhmm = t => String(t || '').slice(0, 5);
 const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
 
 // último estado confirmado no servidor (assinaturas JSON)
-const synced = { entries: new Map(), liveops: new Map(), tickets: new Map(), holidays: new Map(), perfil: '', running: '' };
+const synced = { entries: new Map(), liveops: new Map(), folgas: new Map(), tickets: new Map(), holidays: new Map(), perfil: '', running: '' };
 
 const entryToRow = e => ({ id: e.id, user_id: user.id, data: e.date, inicio: e.start, fim: e.end, chamado: e.ticket, descricao: e.desc || '', manual: !!e.manual, he: !!e.he, origem: ['form', 'timer', 'chat', 'import'].includes(e.origin) ? e.origin : 'form', criado_em: new Date(e.createdAt || Date.now()).toISOString() });
 const rowToEntry = r => ({ id: r.id, date: r.data, start: r.inicio, end: r.fim, ticket: r.chamado, desc: r.descricao || '', manual: r.manual, he: r.he, origin: r.origem, createdAt: Date.parse(r.criado_em) });
@@ -698,7 +693,7 @@ function showSyncBanner(err) {
   $('#bnRetry').onclick = () => { syncError = null; b.classList.remove('show'); syncAll(); };
   $('#bnReload').onclick = async () => { syncError = null; b.classList.remove('show'); await loadAll(); renderAll(); toast('Dados recarregados do servidor'); };
 }
-const syncAll = () => { saveConfig(); saveEntries(); saveLiveops(); saveRunning(); };
+const syncAll = () => { saveConfig(); saveEntries(); saveLiveops(); saveFolgas(); saveRunning(); };
 
 async function syncEntries() {
   const cur = new Map(state.entries.map(e => [e.id, e]));
@@ -728,6 +723,22 @@ async function syncLiveops() {
     const { error } = await sb.from('lancamentos_ferramenta').upsert(part.map(([d, v]) => ({ user_id: user.id, data: d, normal_min: v.normal, excedente_min: v.extra, marcado_em: new Date(v.at).toISOString() })));
     if (error) throw error;
     part.forEach(([d, v]) => synced.liveops.set(d, lvSig(v)));
+  }
+}
+const fgSig = v => JSON.stringify([v.at, v.min]);
+async function syncFolgas() {
+  const cur = state.folgas;
+  const del = [...synced.folgas.keys()].filter(d => !cur[d]);
+  const up = Object.entries(cur).filter(([d, v]) => synced.folgas.get(d) !== fgSig(v));
+  if (del.length) {
+    const { error } = await sb.from('folgas').delete().eq('user_id', user.id).in('data', del);
+    if (error) throw error;
+    del.forEach(d => synced.folgas.delete(d));
+  }
+  if (up.length) {
+    const { error } = await sb.from('folgas').upsert(up.map(([d, v]) => ({ user_id: user.id, data: d, minutos: v.min, marcado_em: new Date(v.at).toISOString() })));
+    if (error) throw error;
+    up.forEach(([d, v]) => synced.folgas.set(d, fgSig(v)));
   }
 }
 async function syncConfig() {
@@ -773,6 +784,7 @@ const saveEntries = () => queueSync(syncEntries);
 const saveConfig = () => { holidayCache.clear(); return queueSync(syncConfig); };
 const saveRunning = () => queueSync(syncRunning);
 const saveLiveops = () => queueSync(syncLiveops);
+const saveFolgas = () => queueSync(syncFolgas);
 
 async function selectAll(table, order) {
   const out = [];
@@ -789,13 +801,14 @@ async function selectAll(table, order) {
 
 async function loadAll() {
   setSyncStatus('busy', 'Carregando…');
-  const [perfilR, tickets, holidays, entries, lvs, runR] = await Promise.all([
+  const [perfilR, tickets, holidays, entries, lvs, runR, fgs] = await Promise.all([
     sb.from('perfis').select('*').eq('id', user.id).maybeSingle(),
     selectAll('chamados', 'criado_em'),
     selectAll('feriados_personalizados', 'data'),
     selectAll('apontamentos', 'data'),
     selectAll('lancamentos_ferramenta', 'data'),
-    sb.from('cronometro').select('*').eq('user_id', user.id).maybeSingle()
+    sb.from('cronometro').select('*').eq('user_id', user.id).maybeSingle(),
+    selectAll('folgas', 'data')
   ]);
   if (perfilR.error) throw perfilR.error;
   if (runR.error) throw runR.error;
@@ -817,6 +830,8 @@ async function loadAll() {
   state.entries = entries.map(rowToEntry);
   state.liveops = {};
   for (const l of lvs) state.liveops[l.data] = { at: Date.parse(l.marcado_em), normal: l.normal_min, extra: l.excedente_min };
+  state.folgas = {};
+  for (const f of fgs) state.folgas[f.data] = { at: Date.parse(f.marcado_em), min: f.minutos };
   const r = runR.data;
   state.running = r ? { ticket: r.chamado, desc: r.descricao, date: r.data, start: r.inicio, ts: Date.parse(r.iniciado_em) } : null;
 
@@ -825,13 +840,14 @@ async function loadAll() {
   synced.tickets = new Map(state.config.tickets.map(k => [k.id, ticketSig(k)]));
   synced.holidays = new Map(state.config.customHolidays.map(h => [h.id, holidaySig(h)]));
   synced.liveops = new Map(Object.entries(state.liveops).map(([d, v]) => [d, lvSig(v)]));
+  synced.folgas = new Map(Object.entries(state.folgas).map(([d, v]) => [d, fgSig(v)]));
   synced.running = JSON.stringify(runningRow(state.running) || null);
   holidayCache.clear();
   lastLoad = Date.now();
   setSyncStatus('ok', 'Sincronizado');
 }
 
-/* ================= Login ================= */
+/* ================= Acesso (só e-mail) ================= */
 function showAuth(view, msg) {
   $('#auth').classList.add('show');
   $$('#auth [data-view]').forEach(v => v.hidden = v.dataset.view !== view);
@@ -861,37 +877,38 @@ async function startSession(u) {
   if (pend.length) bot(`Lembrete: ${pend.length} dia(s) deste mês ainda sem marcação no ${esc(toolName())}. Digite <code>pendentes</code> para ver.`);
 }
 
+// Entra só com o e-mail: a função "entrar" confere se o e-mail está cadastrado e devolve um token de acesso de uso único.
+async function entrarComEmail(email) {
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/entrar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+    body: JSON.stringify({ email })
+  });
+  let body = {};
+  try { body = await r.json(); } catch (e) {}
+  if (!r.ok || !body.token_hash) throw new Error(body.error || 'Não consegui entrar.');
+  const { data, error } = await sb.auth.verifyOtp({ token_hash: body.token_hash, type: 'magiclink' });
+  if (error) throw error;
+  return data.user;
+}
+
 function bindAuth() {
+  try { const last = localStorage.getItem('apont:email'); if (last) $('#loginEmail').value = last; } catch (e) {}
   $('#loginForm').onsubmit = async e => {
     e.preventDefault();
     const btn = $('#loginBtn'); btn.disabled = true;
-    const { data, error } = await sb.auth.signInWithPassword({ email: $('#loginEmail').value.trim(), password: $('#loginPass').value });
-    btn.disabled = false;
-    if (error) return showAuth('login', { text: /invalid/i.test(error.message) ? 'E-mail ou senha incorretos.' : friendlyError(error), kind: 'err' });
-    $('#loginPass').value = '';
-    startSession(data.user);
-  };
-  $('#forgotLink').onclick = e => { e.preventDefault(); $('#resetEmail').value = $('#loginEmail').value; showAuth('reset'); };
-  $('#backLogin').onclick = e => { e.preventDefault(); showAuth('login'); };
-  $('#resetForm').onsubmit = async e => {
-    e.preventDefault();
-    const { error } = await sb.auth.resetPasswordForEmail($('#resetEmail').value.trim(), { redirectTo: location.origin + location.pathname });
-    showAuth('reset', error ? { text: friendlyError(error), kind: 'err' } : { text: 'Se o e-mail estiver cadastrado, você vai receber um link para criar uma nova senha.', kind: 'ok' });
-  };
-  $('#newPassForm').onsubmit = async e => {
-    e.preventDefault();
-    const a = $('#newPass').value, b = $('#newPass2').value;
-    if (a.length < 8) return showAuth('newpass', { text: 'Use pelo menos 8 caracteres.', kind: 'err' });
-    if (a !== b) return showAuth('newpass', { text: 'As senhas não conferem.', kind: 'err' });
-    const { data, error } = await sb.auth.updateUser({ password: a });
-    if (error) return showAuth('newpass', { text: friendlyError(error), kind: 'err' });
-    history.replaceState(null, '', location.pathname);
-    toast('Senha alterada');
-    startSession(data.user);
+    const email = $('#loginEmail').value.trim().toLowerCase();
+    try {
+      const u = await entrarComEmail(email);
+      try { localStorage.setItem('apont:email', email); } catch (e2) {}
+      startSession(u);
+    } catch (err) {
+      showAuth('login', { text: /fetch|network|Failed/i.test(err.message || '') ? 'Sem conexão com a internet.' : (err.message || friendlyError(err)), kind: 'err' });
+    } finally { btn.disabled = false; }
   };
   $('#logoutBtn').onclick = async () => {
     if (pending) await syncChain.catch(() => {});
-    await sb.auth.signOut();
+    await sb.auth.signOut({ scope: 'local' });
   };
 }
 
@@ -900,20 +917,17 @@ async function initCloud() {
     showAuth('login', { text: 'Não consegui carregar a biblioteca do Supabase. Verifique a conexão com a internet e recarregue a página.', kind: 'err' });
     return;
   }
-  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-  let recovering = /type=recovery/.test(location.hash);
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
   sb.auth.onAuthStateChange((event, session) => {
-    if (event === 'PASSWORD_RECOVERY') { recovering = true; user = session && session.user; showAuth('newpass'); return; }
     if (event === 'SIGNED_OUT') {
       sessionStarted = false; user = null;
-      state.entries = []; state.liveops = {}; state.running = null;
+      state.entries = []; state.liveops = {}; state.folgas = {}; state.running = null;
       showAuth('login', { text: 'Você saiu.', kind: 'ok' });
       return;
     }
-    if (event === 'SIGNED_IN' && session && !recovering) setTimeout(() => startSession(session.user), 0);
+    if (event === 'SIGNED_IN' && session) setTimeout(() => startSession(session.user), 0);
   });
   const { data } = await sb.auth.getSession();
-  if (recovering) { showAuth('newpass'); return; }
   if (data.session) startSession(data.session.user);
   else showAuth('login');
   // recarrega ao voltar para a aba (outro dispositivo pode ter alterado)
@@ -933,7 +947,7 @@ const DEFAULT_CONFIG = {
   nome: '', email: '', remindStartOn: false, remindStartAt: '08:30', remindEndOn: false, remindEndAt: '17:30'
 };
 const state = {
-  entries: [], config: structuredCloneSafe(DEFAULT_CONFIG), running: null, liveops: {},
+  entries: [], config: structuredCloneSafe(DEFAULT_CONFIG), running: null, liveops: {}, folgas: {},
   selDate: todayISO(), calMonth: todayISO().slice(0, 7), editId: null,
   hYear: new Date().getFullYear(),
   report: { from: todayISO().slice(0, 8) + '01', to: monthEnd(todayISO().slice(0, 7)), ticket: '', group: 'dia' },
@@ -1044,6 +1058,7 @@ function validateParts(parts, ticket, excludeIds = []) {
   if (!String(ticket || '').trim()) return 'Informe o chamado.';
   if (!parts.length) return 'Intervalo sem duração.';
   for (const p of parts) {
+    if (folgaOf(p.date)) return `${fmtDate(p.date)} está marcado como folga remunerada. Desmarque a folga para apontar horas nesse dia.`;
     if (p.end <= p.start) return 'O fim deve ser maior que o início.';
     const c = conflictsFor(p, excludeIds);
     if (c.length) {
@@ -1077,26 +1092,28 @@ function renderDay() {
   const st = dayStatus(date, c), stEl = $('#dStatus');
   stEl.className = 'badge ' + st.cls; stEl.textContent = st.label;
 
-  const falta = c.info.kind === 'util' ? Math.max(0, state.config.jornada - c.countedNormal) : null;
+  const fg = folgaOf(date);
+  const falta = c.info.kind === 'util' && !fg ? Math.max(0, state.config.jornada - c.countedNormal) : null;
   $('#dKpis').innerHTML = `
     <div class="kpi normal"><div class="lbl">Normal</div><div class="val">${fmtDur(c.normal)}</div><div class="sub">${fmtDec(c.normal)} h</div></div>
     <div class="kpi extra"><div class="lbl">Excedente</div><div class="val">${fmtDur(c.extra)}</div><div class="sub">${fmtDec(c.extra)} h</div></div>
     <div class="kpi"><div class="lbl">Total</div><div class="val">${fmtDur(c.total)}</div><div class="sub">${fmtDec(c.total)} h</div></div>
-    <div class="kpi"><div class="lbl">Falta para ${hoursLabel(state.config.jornada)}</div><div class="val">${falta === null ? '—' : fmtDur(falta)}</div><div class="sub">${falta === null ? 'Tudo conta como excedente' : fmtDec(falta) + ' h'}</div></div>`;
+    <div class="kpi"><div class="lbl">Falta para ${hoursLabel(state.config.jornada)}</div><div class="val">${falta === null ? '—' : fmtDur(falta)}</div><div class="sub">${falta === null ? (fg ? 'Folga remunerada' : 'Tudo conta como excedente') : fmtDec(falta) + ' h'}</div></div>`;
 
   const lv = lvStatus(date, c), bar = $('#lvBar'), chk = $('#lvCheck');
   $('#lvLabel').textContent = `Horas deste dia apontadas no ${toolName()}`;
   chk.checked = lv.done;
-  chk.disabled = !lv.done && !c.segs.length;
-  bar.className = 'lv-bar' + (lv.done ? (lv.changed ? ' pend' : ' done') : (c.segs.length && date <= todayISO() ? ' pend' : ''));
+  chk.disabled = !lv.done && !c.segs.length && !fg;
+  bar.className = 'lv-bar' + (lv.done ? (lv.changed ? ' pend' : ' done') : ((c.segs.length || fg) && date <= todayISO() ? ' pend' : ''));
   $('#lvInfo').textContent = lv.done
     ? (lv.changed
         ? `Atenção: os apontamentos mudaram depois da marcação (marcado com ${fmtDur(lv.normal)} normais e ${fmtDur(lv.extra)} excedentes). Confira no ${toolName()}.`
         : `Marcado em ${new Date(lv.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`)
-    : (c.segs.length ? `Pendente: ${fmtDur(c.normal)} normais e ${fmtDur(c.extra)} excedentes para lançar` : 'Sem horas neste dia');
+    : (fg ? `Folga remunerada: lance ${fmtDur(fg.min)} normais no ${toolName()}, como dia trabalhado`
+      : c.segs.length ? `Pendente: ${fmtDur(c.normal)} normais e ${fmtDur(Math.max(0, c.extra - heUsedOn(date)))} excedentes para lançar${heUsedOn(date) ? ` (${fmtDur(heUsedOn(date))} de HE usada em folga fica de fora)` : ''}` : 'Sem horas neste dia');
 
   if (!c.segs.length) {
-    $('#dTable').innerHTML = `<div class="empty">Nenhum apontamento neste dia.</div>`;
+    $('#dTable').innerHTML = `<div class="empty">${fg ? 'Folga remunerada. Nenhum apontamento neste dia.' : 'Nenhum apontamento neste dia.'}</div>`;
   } else {
     let html = `<table><thead><tr><th>Início</th><th>Fim</th><th class="num">Duração</th><th>Chamado</th><th>Tipo</th><th>Motivo</th><th>Descrição</th><th></th></tr></thead><tbody>`;
     for (const s of c.segs) {
@@ -1107,7 +1124,7 @@ function renderDay() {
         <td class="num">${fmtDur(d)}</td>
         <td>${s.splitCont ? '<span class="cont">↳ mesmo apontamento</span>' : esc(s.ticket)}</td>
         <td><span class="badge ${s.type === 'Normal' ? 'normal' : 'extra'}">${s.type}</span></td>
-        <td>${esc(s.reason)}${s.entry.manual ? ' ✎' : ''}${alert}</td>
+        <td>${esc(s.reason)}${s.entry.manual ? ' ✎' : ''}${alert}${s.type !== 'Normal' && heUseText(s) ? ` <span class="badge folga" title="HE usada em folga remunerada">${esc(heUseText(s))}</span>` : ''}</td>
         <td>${s.splitCont ? '' : esc(s.desc)}</td>
         <td class="actions">${s.splitCont ? '' : `<button class="btn sm" data-edit="${s.entry.id}">Editar</button> <button class="btn sm danger" data-del="${s.entry.id}">Excluir</button>`}</td>
       </tr>`;
@@ -1115,6 +1132,7 @@ function renderDay() {
     html += `</tbody></table>`;
     $('#dTable').innerHTML = html;
   }
+  renderFolgaBar(date, c);
   if (!state.editId) $('#fDate').value = date;
 }
 
@@ -1123,6 +1141,13 @@ function dayStatus(date, c) {
   c = c || classifyDay(date, state.entries);
   const lv = lvStatus(date, c), hoje = todayISO();
   const falta = c.info.kind === 'util' ? Math.max(0, state.config.jornada - c.countedNormal) : 0;
+  const fg = folgaOf(date);
+  if (fg) {
+    if (lv.done && !lv.changed) return { kind: 'ok', label: 'Em dia · folga remunerada', cls: 'ok' };
+    if (lv.done) return { kind: 'pend', label: `Folga alterada depois de lançar no ${toolName()}`, cls: 'pend' };
+    if (date > hoje) return { kind: 'futuro', label: 'Folga remunerada (futura)', cls: 'folga' };
+    return { kind: 'pend', label: `Folga: lançar ${hoursLabel(fg.min)} no ${toolName()}`, cls: 'pend' };
+  }
   if (date > hoje) return { kind: 'futuro', label: 'Dia futuro', cls: '' };
   if (falta > 0 && (c.segs.length || date < hoje)) return { kind: 'pend', label: `Pendente: faltam ${fmtDur(falta)} normais`, cls: 'pend' };
   if (!c.segs.length) return { kind: 'vazio', label: c.info.kind === 'util' ? 'Sem apontamento' : 'Sem horas', cls: '' };
@@ -1135,11 +1160,12 @@ function lvStatus(date, c) {
   const f = state.liveops[date];
   if (!f) return { done: false };
   c = c || classifyDay(date, state.entries);
-  return { done: true, at: f.at, normal: f.normal, extra: f.extra, changed: f.normal !== c.normal || f.extra !== c.extra };
+  const t = dayTotals(date, c);
+  return { done: true, at: f.at, normal: f.normal, extra: f.extra, changed: f.normal !== t.normal || f.extra !== t.extra };
 }
 async function setLiveopsMany(dates, on) {
   for (const d of dates) {
-    if (on) { const c = classifyDay(d, state.entries); state.liveops[d] = { at: Date.now(), normal: c.normal, extra: c.extra }; }
+    if (on) { const t = dayTotals(d); state.liveops[d] = { at: Date.now(), normal: t.normal, extra: t.extra }; }
     else delete state.liveops[d];
   }
   await saveLiveops();
@@ -1147,15 +1173,128 @@ async function setLiveopsMany(dates, on) {
 }
 async function setLiveops(date, on) {
   if (on) {
-    const c = classifyDay(date, state.entries);
-    state.liveops[date] = { at: Date.now(), normal: c.normal, extra: c.extra };
+    const t = dayTotals(date);
+    state.liveops[date] = { at: Date.now(), normal: t.normal, extra: t.extra };
   } else delete state.liveops[date];
   await saveLiveops();
   renderAll();
 }
 function pendingLiveops(from, to) {
-  const dates = [...new Set(state.entries.filter(e => e.date >= from && e.date <= to).map(e => e.date))].sort();
-  return dates.map(d => ({ date: d, c: classifyDay(d, state.entries), lv: lvStatus(d) })).filter(x => !x.lv.done || x.lv.changed);
+  const hoje = todayISO();
+  const dates = [...new Set(state.entries.filter(e => e.date >= from && e.date <= to).map(e => e.date)
+    .concat(Object.keys(state.folgas).filter(d => d >= from && d <= to && d <= hoje)))].sort();
+  return dates.map(d => {
+    const c = classifyDay(d, state.entries), t = dayTotals(d, c);
+    return { date: d, c: { ...c, normal: t.normal, extra: t.extra }, lv: lvStatus(d, c), folga: !!folgaOf(d), heUsed: heUsedOn(d) };
+  }).filter(x => !x.lv.done || x.lv.changed);
+}
+
+/* ===== Folga remunerada e banco de HE ===== */
+// A folga remunerada usa a jornada (8h) de HE do próprio mês, das mais antigas para as mais recentes.
+const folgaOf = d => (state.folgas && state.folgas[d]) || null;
+const fmtSigned = m => (m < 0 ? '-' : '') + fmtDur(Math.abs(m));
+const monthLabel = ym => `${MONTHS[+ym.slice(5) - 1]}/${ym.slice(0, 4)}`;
+function dayTotals(date, c) {
+  c = c || classifyDay(date, state.entries);
+  const f = folgaOf(date);
+  return { normal: c.normal + (f ? f.min : 0), extra: c.extra };
+}
+const bankCache = new Map();
+const segKey = s => `${s.entry.id}|${s.start}`;
+function heBank(ym, fresh) {
+  if (!fresh && bankCache.has(ym)) return bankCache.get(ym);
+  const segs = segsInRange(ym + '-01', monthEnd(ym), '').filter(s => s.type !== 'Normal')
+    .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.start - b.start);
+  const items = segs.map(s => ({ seg: s, dur: s.end - s.start, used: [] }));
+  const folgas = Object.keys(state.folgas).filter(d => d.slice(0, 7) === ym).sort()
+    .map(d => ({ date: d, min: state.folgas[d].min, from: [], missing: 0 }));
+  let i = 0, free = items.length ? items[0].dur : 0;
+  for (const f of folgas) {
+    let need = f.min;
+    while (need > 0 && i < items.length) {
+      const take = Math.min(free, need);
+      if (take > 0) { items[i].used.push({ date: f.date, min: take }); f.from.push({ seg: items[i].seg, min: take }); need -= take; free -= take; }
+      if (free <= 0) { i++; free = i < items.length ? items[i].dur : 0; }
+    }
+    f.missing = need;
+  }
+  const byKey = new Map(items.map(it => [segKey(it.seg), it]));
+  const usedByDate = {};
+  items.forEach(it => { const u = it.used.reduce((a, x) => a + x.min, 0); if (u) usedByDate[it.seg.date] = (usedByDate[it.seg.date] || 0) + u; });
+  const realizadas = items.reduce((a, x) => a + x.dur, 0);
+  const folgasMin = folgas.reduce((a, f) => a + f.min, 0);
+  const b = { ym, items, folgas, byKey, usedByDate, realizadas, folgasMin, saldo: realizadas - folgasMin };
+  if (!fresh) bankCache.set(ym, b);
+  return b;
+}
+const heUsedOn = d => heBank(d.slice(0, 7)).usedByDate[d] || 0;
+function heUseText(s) {
+  const it = heBank(s.date.slice(0, 7)).byKey.get(segKey(s));
+  if (!it || !it.used.length) return '';
+  const u = it.used.reduce((a, x) => a + x.min, 0);
+  const parts = it.used.map(x => `${fmtDur(x.min)} na folga ${fmtDate(x.date).slice(0, 5)}`);
+  if (u < it.dur) parts.push(`${fmtDur(it.dur - u)} a lançar`);
+  return parts.join(' · ');
+}
+const fromText = f => f.from.map(x => `${fmtDate(x.seg.date).slice(0, 5)} ${fmtMin(x.seg.start)}–${fmtMin(x.seg.end)}${x.min < x.seg.end - x.seg.start ? ` (${fmtDur(x.min)})` : ''}`).join(', ');
+// Confere se o dia pode virar folga remunerada. Devolve o motivo da recusa ou null.
+function folgaError(date) {
+  const info = dayInfo(date), j = state.config.jornada;
+  if (folgaOf(date)) return `${fmtDate(date)} já está marcado como folga remunerada.`;
+  if (info.kind !== 'util') return `${fmtDate(date)} não é dia útil (${info.label.toLowerCase()}). A folga remunerada só vale em dia útil.`;
+  if (state.entries.some(e => e.date === date)) return `${fmtDate(date)} tem apontamentos. A folga é de dia inteiro: exclua os apontamentos do dia antes.`;
+  const b = heBank(date.slice(0, 7), true);
+  if (b.saldo < j) return `Saldo de HE insuficiente em ${monthLabel(date.slice(0, 7))}: ${fmtDur(Math.max(0, b.saldo))} disponíveis e a folga precisa de ${fmtDur(j)}.`;
+  return null;
+}
+// Simula a folga para mostrar quais HE serão usadas.
+function folgaPreview(date) {
+  const had = state.folgas[date];
+  state.folgas[date] = { at: Date.now(), min: state.config.jornada };
+  const b = heBank(date.slice(0, 7), true);
+  if (had) state.folgas[date] = had; else delete state.folgas[date];
+  return { f: b.folgas.find(x => x.date === date), saldoDepois: b.saldo };
+}
+async function setFolga(date, on) {
+  if (on) {
+    const err = folgaError(date);
+    if (err) { toast(err); return err; }
+    state.folgas[date] = { at: Date.now(), min: state.config.jornada };
+  } else delete state.folgas[date];
+  await saveFolgas();
+  renderAll();
+  return null;
+}
+function renderFolgaBar(date, c) {
+  const bar = $('#fgBar'), fg = folgaOf(date), ym = date.slice(0, 7);
+  if (!fg && (c.info.kind !== 'util' || c.segs.length)) { bar.hidden = true; bar.innerHTML = ''; return; }
+  bar.hidden = false;
+  const b = heBank(ym);
+  if (fg) {
+    const f = b.folgas.find(x => x.date === date) || { from: [], missing: fg.min };
+    bar.className = 'fg-bar on';
+    bar.innerHTML = `<div class="info"><strong>Folga remunerada</strong> · usa ${fmtDur(fg.min)} de HE de ${monthLabel(ym)}${f.from.length ? `: ${esc(fromText(f))}` : ''}${f.missing ? ` <span class="badge warn">faltam ${fmtDur(f.missing)} de HE para cobrir a folga</span>` : ''}</div><button class="btn sm" id="fgOff">Desmarcar folga</button>`;
+  } else {
+    const j = state.config.jornada, ok = b.saldo >= j;
+    bar.className = 'fg-bar';
+    bar.innerHTML = `<div class="info small muted">Saldo de HE de ${monthLabel(ym)}: <strong>${fmtSigned(b.saldo)}</strong>. ${ok ? `Dá para transformar este dia em folga remunerada (usa ${fmtDur(j)}).` : `A folga remunerada precisa de ${fmtDur(j)} de HE no mês.`}</div><button class="btn sm${ok ? ' primary' : ''}" id="fgOn"${ok ? '' : ' disabled'}>Marcar folga remunerada</button>`;
+  }
+}
+async function folgaBarClick(e) {
+  const date = state.selDate;
+  if (e.target.id === 'fgOn') {
+    const err = folgaError(date);
+    if (err) { toast(err); return; }
+    const p = folgaPreview(date);
+    const ok = await modal('Folga remunerada',
+      `${fmtDate(date)} (${dowName(date)}) vira folga remunerada.<br>Usa ${fmtDur(p.f.min)} de HE de ${monthLabel(date.slice(0, 7))}: ${esc(fromText(p.f))}.<br>Saldo de HE depois: <strong>${fmtSigned(p.saldoDepois)}</strong>.<br><br>No ${esc(toolName())}, lance o dia como ${hoursLabel(p.f.min)} trabalhadas e não lance essas HE.`,
+      [{ label: 'Cancelar', value: false }, { label: 'Marcar folga', value: true, cls: 'primary' }]);
+    if (ok && !(await setFolga(date, true))) toast('Folga remunerada marcada');
+  } else if (e.target.id === 'fgOff') {
+    const ok = await modal('Desmarcar folga', `A folga de ${fmtDate(date)} sai e as HE usadas nela voltam para o saldo do mês.${state.liveops[date] ? `<br>O dia já estava marcado como lançado no ${esc(toolName())}; ele vai aparecer como alterado.` : ''}`,
+      [{ label: 'Cancelar', value: false }, { label: 'Desmarcar', value: true, cls: 'stop' }]);
+    if (ok) { await setFolga(date, false); toast('Folga desmarcada'); }
+  }
 }
 
 function renderCalendar() {
@@ -1177,7 +1316,13 @@ function renderCalendar() {
     if (cur === today) cls.push('today');
     if (cur === state.selDate) cls.push('sel');
     let hrs = '', lvCls = '', lvTxt = '';
-    if (datesWithEntries.has(cur)) {
+    const fgc = folgaOf(cur);
+    if (fgc) {
+      cls.push('folga'); hrs = 'Folga';
+      const lv = lvStatus(cur);
+      if (lv.done && !lv.changed) { lvCls = ' lv'; lvTxt = ` — folga remunerada, lançada no ${toolName()}`; } else lvTxt = ' — folga remunerada';
+    }
+    if (!fgc && datesWithEntries.has(cur)) {
       const c = classifyDay(cur, state.entries);
       hrs = fmtDur(c.total);
       if (c.extra > 0) cls.push('has-extra');
@@ -1393,6 +1538,7 @@ function renderGoalBox() {
   const rows = meses.map(ym => {
     const g = monthGoal(ym);
     const t = totalsOf(segsInRange(ym + '-01', monthEnd(ym), ''));
+    t.normal += Object.keys(state.folgas).filter(d => d.slice(0, 7) === ym).reduce((a, d) => a + state.folgas[d].min, 0);
     const faltaMes = Math.max(0, g.meta - t.normal);
     const faltaHoje = Math.max(0, g.metaDecorrida - t.normal);
     const [y, m] = ym.split('-');
@@ -1400,7 +1546,7 @@ function renderGoalBox() {
   });
   const som = rows.reduce((a, x) => ({ meta: a.meta + x.g.meta, normal: a.normal + x.normal, faltaMes: a.faltaMes + x.faltaMes, faltaHoje: a.faltaHoje + x.faltaHoje }), { meta: 0, normal: 0, faltaMes: 0, faltaHoje: 0 });
   $('#rGoal').innerHTML = `<h2>Horas normais que faltam no mês</h2>
-    <div class="small muted" style="margin-bottom:8px">Meta = dias úteis × ${hoursLabel(state.config.jornada)}. Considera todos os chamados, sem o filtro de chamado.</div>
+    <div class="small muted" style="margin-bottom:8px">Meta = dias úteis × ${hoursLabel(state.config.jornada)}. Considera todos os chamados, sem o filtro de chamado. Folga remunerada conta como horas normais.</div>
     <div class="big">
       <div><div class="l">Falta até hoje</div><div class="v ${som.faltaHoje ? 'falta' : 'zero'}">${fmtDur(som.faltaHoje)}</div></div>
       <div><div class="l">Falta no mês inteiro</div><div class="v ${som.faltaMes ? 'falta' : 'zero'}">${fmtDur(som.faltaMes)}</div></div>
@@ -1415,9 +1561,9 @@ function renderPendBox() {
   const r = state.report;
   const list = pendingLiveops(r.from, r.to);
   let n = 0, x = 0;
-  list.forEach(i => { n += i.c.normal; x += i.c.extra; });
+  list.forEach(i => { n += i.c.normal; x += Math.max(0, i.c.extra - i.heUsed); });
   $('#rPend').innerHTML = `<h2>Horas pendentes de apontar no ${esc(toolName())}</h2>
-    <div class="small muted" style="margin-bottom:8px">Dias com horas no programa e ainda sem a marcação de lançamento, no período filtrado.</div>
+    <div class="small muted" style="margin-bottom:8px">Dias com horas no programa e ainda sem a marcação de lançamento, no período filtrado. O excedente já desconta as HE usadas em folgas.</div>
     <div class="big">
       <div><div class="l">Normal</div><div class="v ${n ? 'falta' : 'zero'}">${fmtDur(n)}</div></div>
       <div><div class="l">Excedente</div><div class="v ${x ? 'extra' : 'zero'}">${fmtDur(x)}</div></div>
@@ -1425,9 +1571,37 @@ function renderPendBox() {
       <div><div class="l">Dias</div><div class="v">${list.length}</div></div>
     </div>
     ${list.length ? `<div class="tbl-wrap"><table><thead><tr><th>Dia</th><th class="num">Normal</th><th class="num">Excedente</th><th></th></tr></thead><tbody>${
-      list.slice(0, 15).map(i => `<tr><td class="num">${fmtDate(i.date).slice(0, 5)} ${DOW_SHORT[fromISO(i.date).getDay()]}</td><td class="num">${fmtDur(i.c.normal)}</td><td class="num">${fmtDur(i.c.extra)}</td><td>${i.lv.changed ? '<span class="badge warn">alterado depois</span>' : ''}</td></tr>`).join('')
+      list.slice(0, 15).map(i => `<tr><td class="num">${fmtDate(i.date).slice(0, 5)} ${DOW_SHORT[fromISO(i.date).getDay()]}</td><td class="num">${fmtDur(i.c.normal)}</td><td class="num">${fmtDur(Math.max(0, i.c.extra - i.heUsed))}</td><td>${i.folga ? '<span class="badge folga">folga</span> ' : ''}${i.lv.changed ? '<span class="badge warn">alterado depois</span>' : ''}</td></tr>`).join('')
     }</tbody></table></div>${list.length > 15 ? `<span class="muted small">+${list.length - 15} dia(s).</span>` : ''}`
     : '<div class="empty">Nada pendente no período.</div>'}`;
+}
+
+function renderBankBox() {
+  const r = state.report;
+  const meses = monthsInRange(r.from, r.to).map(ym => heBank(ym));
+  const tot = meses.reduce((a, b) => ({ real: a.real + b.realizadas, fol: a.fol + b.folgasMin, saldo: a.saldo + b.saldo, n: a.n + b.folgas.length }), { real: 0, fol: 0, saldo: 0, n: 0 });
+  const falta = meses.flatMap(b => b.folgas.filter(f => f.missing));
+  const det = meses.length === 1 ? meses[0] : null;
+  let html = `<h2>HE e folgas remuneradas</h2>
+    <div class="small muted" style="margin-bottom:8px">Cada folga remunerada usa ${hoursLabel(state.config.jornada)} de HE do próprio mês, das mais antigas para as mais recentes. As HE usadas em folga não são lançadas como HE no ${esc(toolName())}.</div>
+    <div class="big">
+      <div><div class="l">HE realizadas</div><div class="v extra">${fmtDur(tot.real)}</div></div>
+      <div><div class="l">Usadas em folgas</div><div class="v">${fmtDur(tot.fol)}</div></div>
+      <div><div class="l">Saldo de HE</div><div class="v ${tot.saldo < 0 ? 'neg' : ''}">${fmtSigned(tot.saldo)}</div></div>
+      <div><div class="l">Folgas</div><div class="v">${tot.n}</div></div>
+    </div>`;
+  if (falta.length) html += `<div class="msg show err">Saldo negativo: ${falta.map(f => `a folga de ${fmtDate(f.date).slice(0, 5)} está sem ${fmtDur(f.missing)} de HE`).join('; ')}. Alguma HE foi apagada ou alterada depois da folga.</div>`;
+  if (meses.length > 1) {
+    html += `<div class="tbl-wrap"><table><thead><tr><th>Mês</th><th class="num">HE realizadas</th><th class="num">Usadas em folga</th><th class="num">Saldo</th><th>Folgas</th></tr></thead><tbody>${
+      meses.map(b => `<tr><td style="text-transform:capitalize">${monthLabel(b.ym)}</td><td class="num">${fmtDur(b.realizadas)}</td><td class="num">${fmtDur(b.folgasMin)}</td><td class="num">${fmtSigned(b.saldo)}</td><td>${b.folgas.map(f => fmtDate(f.date).slice(0, 5)).join(', ') || '—'}</td></tr>`).join('')
+    }</tbody></table></div><span class="muted small">Escolha um único mês para ver o uso de cada HE.</span>`;
+  } else if (det) {
+    if (det.folgas.length) html += `<div class="small" style="margin-bottom:6px">${det.folgas.map(f => `<span class="badge folga">Folga ${fmtDate(f.date).slice(0, 5)}</span> ${esc(fromText(f)) || 'sem HE'}`).join('<br>')}</div>`;
+    html += det.items.length ? `<div class="tbl-wrap"><table><thead><tr><th>Dia</th><th>Horário</th><th class="num">Duração</th><th>Motivo</th><th>Uso</th></tr></thead><tbody>${
+      det.items.map(it => { const u = heUseText(it.seg); return `<tr><td class="num">${fmtDate(it.seg.date).slice(0, 5)} ${DOW_SHORT[fromISO(it.seg.date).getDay()]}</td><td class="num">${fmtMin(it.seg.start)}–${fmtMin(it.seg.end)}</td><td class="num">${fmtDur(it.dur)}</td><td>${esc(it.seg.reason)}</td><td>${u ? `<span class="badge folga">${esc(u)}</span>` : '<span class="badge extra">A lançar</span>'}</td></tr>`; }).join('')
+    }</tbody></table></div>` : '<div class="empty">Sem HE neste mês.</div>';
+  }
+  $('#rBank').innerHTML = html;
 }
 
 /* ===== Gráfico de comparação mensal ===== */
@@ -1551,6 +1725,7 @@ function alertCheck(force) {
     if (!c.alertOn || alertAlreadyToday()) return;
     const hoje = todayISO(), info = dayInfo(hoje);
     if (c.alertUtilOnly && info.kind !== 'util') return;
+    if (folgaOf(hoje)) { markAlerted(); return; }
     const now = nowMin(), alvo = alertTargetMin();
     if (now < alvo || now > alvo + 45) return;
     if (c.alertSkipDone && dayStatus(hoje).kind === 'ok') { markAlerted(); return; }
@@ -1584,9 +1759,10 @@ function renderAlertConfig() {
 function renderReport() {
   const r = state.report;
   $('#rFrom').value = r.from; $('#rTo').value = r.to; $('#rTicket').value = r.ticket; $('#rGroup').value = r.group;
-  if (!r.from || !r.to || r.from > r.to) { $('#rTable').innerHTML = '<div class="empty">Período inválido.</div>'; $('#rKpis').innerHTML = ''; $('#rGoal').innerHTML = ''; $('#rPend').innerHTML = ''; return; }
+  if (!r.from || !r.to || r.from > r.to) { $('#rTable').innerHTML = '<div class="empty">Período inválido.</div>'; $('#rKpis').innerHTML = ''; $('#rGoal').innerHTML = ''; $('#rPend').innerHTML = ''; $('#rBank').innerHTML = ''; return; }
   renderGoalBox();
   renderPendBox();
+  renderBankBox();
   renderChart();
   const segs = segsInRange(r.from, r.to, r.ticket);
   const t = totalsOf(segs);
@@ -1607,6 +1783,9 @@ function renderReport() {
   if (r.group === 'dia') {
     head = 'Dia';
     groups = groupSegs(segs, s => s.date, s => { const i = dayInfo(s.date); return `${fmtDate(s.date)} · ${DOW_SHORT[fromISO(s.date).getDay()]}${i.kind !== 'util' ? ` <span class="badge ${i.kind}">${esc(i.short)}</span>` : ''}`; });
+    if (!r.ticket) Object.keys(state.folgas).filter(d => d >= r.from && d <= r.to && !groups.some(g => g.key === d))
+      .forEach(d => groups.push({ key: d, label: `${fmtDate(d)} · ${DOW_SHORT[fromISO(d).getDay()]} <span class="badge folga">Folga remunerada</span>`, normal: 0, extra: 0, folga: true }));
+    groups.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   } else if (r.group === 'chamado') {
     head = 'Chamado';
     groups = groupSegs(segs, s => s.ticket, s => esc(s.ticket));
@@ -1622,7 +1801,7 @@ function renderReport() {
   const okDia = d => { const lv = lvStatus(d); return lv.done && !lv.changed; };
   const todosOk = isDay && groups.length && groups.every(g => okDia(g.key));
   let html = `<table><thead><tr><th>${head}</th><th class="num">Normal</th><th class="num">Excedente</th><th class="num">Total</th>${isDay ? `<th>${esc(toolName())}</th><th class="lv-col"><label class="lv-chk" title="Marcar ou desmarcar todos os dias da lista"><input type="checkbox" id="rLvAll" ${todosOk ? 'checked' : ''}> Apontado</label></th>` : ''}</tr></thead><tbody>`;
-  for (const g of groups) html += `<tr><td>${g.label}</td><td class="num">${cellDur(g.normal)}</td><td class="num">${cellDur(g.extra)}</td><td class="num">${cellDur(g.normal + g.extra)}</td>${isDay ? `<td>${lvCell(g.key)}</td><td class="lv-col"><input type="checkbox" data-lvd="${g.key}" ${okDia(g.key) ? 'checked' : ''} aria-label="Apontado no ${esc(toolName())} em ${fmtDate(g.key)}"></td>` : ''}</tr>`;
+  for (const g of groups) html += `<tr><td>${g.label}</td><td class="num">${g.folga ? `<span class="muted small">${fmtDur(folgaOf(g.key).min)} (folga)</span>` : cellDur(g.normal)}</td><td class="num">${cellDur(g.extra)}</td><td class="num">${cellDur(g.normal + g.extra)}</td>${isDay ? `<td>${lvCell(g.key)}</td><td class="lv-col"><input type="checkbox" data-lvd="${g.key}" ${okDia(g.key) ? 'checked' : ''} aria-label="Apontado no ${esc(toolName())} em ${fmtDate(g.key)}"></td>` : ''}</tr>`;
   html += `<tr class="total"><td>Total</td><td class="num">${cellDur(t.normal)}</td><td class="num">${cellDur(t.extra)}</td><td class="num">${cellDur(t.normal + t.extra)}</td>${isDay ? '<td></td><td></td>' : ''}</tr></tbody></table>`;
   $('#rTable').innerHTML = html;
 }
@@ -1641,8 +1820,9 @@ function exportCsv() {
   const segs = segsInRange(r.from, r.to, r.ticket);
   if (!segs.length) { toast('Nada para exportar no período'); return; }
   const cell = v => { v = String(v ?? ''); return /[;"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
-  const lines = [['Data','Dia da semana','Início','Fim','Duração','Chamado','Tipo','Motivo','Descrição','Lançado no ' + toolName()].map(cell).join(';')];
-  for (const s of segs) { const lv = lvStatus(s.date); lines.push([fmtDate(s.date), dowName(s.date), fmtMin(s.start), fmtMin(s.end), fmtDur(s.end - s.start), s.ticket, s.type, s.reason, s.desc, lv.done ? (lv.changed ? 'Alterado depois' : 'Sim') : 'Não'].map(cell).join(';')); }
+  const lines = [['Data','Dia da semana','Início','Fim','Duração','Chamado','Tipo','Motivo','Descrição','Uso da HE','Lançado no ' + toolName()].map(cell).join(';')];
+  for (const s of segs) { const lv = lvStatus(s.date); lines.push([fmtDate(s.date), dowName(s.date), fmtMin(s.start), fmtMin(s.end), fmtDur(s.end - s.start), s.ticket, s.type, s.reason, s.desc, s.type !== 'Normal' ? (heUseText(s) || 'A lançar') : '', lv.done ? (lv.changed ? 'Alterado depois' : 'Sim') : 'Não'].map(cell).join(';')); }
+  for (const d of Object.keys(state.folgas).filter(x => x >= r.from && x <= r.to).sort()) { const lv = lvStatus(d); lines.push([fmtDate(d), dowName(d), '', '', fmtDur(state.folgas[d].min), '', 'Folga remunerada', 'HE do mês', '', '', lv.done ? (lv.changed ? 'Alterado depois' : 'Sim') : 'Não'].map(cell).join(';')); }
   download(`apontamentos_${r.from}_a_${r.to}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
 }
 
@@ -1700,7 +1880,7 @@ async function saveConfigForm(ev) {
   await saveConfig(); renderAll(); showMsg(msg, state.config.lunchStart === null ? 'Configurações salvas, com jornada corrida (sem intervalo). Os dias foram recalculados.' : 'Configurações salvas. Os dias foram recalculados.', 'ok');
 }
 function exportBackup() {
-  const data = { app: 'apontamento-horas', version: 2, exportedAt: new Date().toISOString(), entries: state.entries, config: state.config, liveops: state.liveops };
+  const data = { app: 'apontamento-horas', version: 2, exportedAt: new Date().toISOString(), entries: state.entries, config: state.config, liveops: state.liveops, folgas: state.folgas };
   const stamp = new Date();
   download(`backup-apontamentos_${toISO(stamp)}_${pad(stamp.getHours())}${pad(stamp.getMinutes())}.json`, JSON.stringify(data, null, 2), 'application/json');
 }
@@ -1729,7 +1909,8 @@ async function importBackup(file) {
       if (!Array.isArray(data.config.tickets)) state.config.tickets = [];
     }
     state.liveops = (data.liveops && typeof data.liveops === 'object') ? data.liveops : {};
-    await saveConfig(); await saveEntries(); await saveLiveops(); renderAll();
+    state.folgas = (data.folgas && typeof data.folgas === 'object') ? data.folgas : {};
+    await saveConfig(); await saveEntries(); await saveLiveops(); await saveFolgas(); renderAll();
     toast(`${incoming.length} apontamento(s) importados`);
     return;
   }
@@ -1752,6 +1933,10 @@ async function importBackup(file) {
     for (const [d, v] of Object.entries(data.liveops)) if (!state.liveops[d]) state.liveops[d] = v;
     await saveLiveops();
   }
+  if (data.folgas && typeof data.folgas === 'object') {
+    for (const [d, v] of Object.entries(data.folgas)) if (!state.folgas[d]) state.folgas[d] = v;
+    await saveFolgas();
+  }
   await saveEntries(); renderAll();
   await modal('Importação concluída', `Incluídos: <strong>${added}</strong><br>Duplicados ignorados: <strong>${dup}</strong><br>Ignorados por conflito de horário: <strong>${conf}</strong>`, [{ label: 'OK', value: 1, cls: 'primary' }]);
 }
@@ -1759,8 +1944,8 @@ async function clearAll() {
   const ok = await modal('Apagar todos os dados', 'Todos os apontamentos e marcações da sua conta na nuvem serão apagados. Exporte um backup antes, se precisar.',
     [{ label: 'Cancelar', value: false }, { label: 'Apagar tudo', value: true, cls: 'stop' }]);
   if (!ok) return;
-  state.entries = []; state.running = null; state.liveops = {};
-  await saveEntries(); await saveRunning(); await saveLiveops(); renderAll(); toast('Dados apagados');
+  state.entries = []; state.running = null; state.liveops = {}; state.folgas = {};
+  await saveEntries(); await saveRunning(); await saveLiveops(); await saveFolgas(); renderAll(); toast('Dados apagados');
 }
 
 function bindPerfil() {
@@ -1931,6 +2116,11 @@ function parseApontar(raw, today) {
 const HE_RE = /\b(he|horas?[\s-]+extras?|horas?[\s-]+excedentes?|excedentes?)\b/;
 function detectIntent(t) {
   if (/^\s*(ajuda|help|\?|comandos|exemplos)\b/.test(t)) return 'help';
+  if (/\bfolgas?\b/.test(t) || /\b(saldo|banco)\b.*\b(he|horas?[\s-]+extras?|excedentes?)\b/.test(t)) {
+    if (/\b(saldo|banco|quanto|quantas|quais|lista)\b/.test(t)) return 'he-saldo';
+    if (/\b(desmarc|cancel|remov|retir|tira|exclu|apag|desfaz)\w*/.test(t)) return 'folga-off';
+    return 'folga-on';
+  }
   if (/\b(desfazer|desfaz|desfaca)\b/.test(t) || (/\b(apag\w*|exclu\w*|remov\w*|delet\w*)\b/.test(t) && /\bultim/.test(t))) return 'undo';
   if (/^\s*(cancel\w*|nao|esquece)\b/.test(t)) return 'cancel';
   const tool = norm(toolName()).trim();
@@ -2002,6 +2192,7 @@ const helpHtml = () => {
 <li><b>Hora extra:</b> <code>2h de HE hoje</code> · <code>HE das 18h às 20h ontem</code> · <code>1h de HE nos dias 10/09 e 11/09</code></li>
 <li><b>Consultar:</b> <code>quanto apontei hoje?</code> · <code>total da semana</code> · <code>horas do chamado 476077 em setembro</code></li>
 <li><b>${esc(toolName())}:</b> <code>pendentes no ${esc(toolName().toLowerCase())}</code> · <code>lancei hoje no ${esc(toolName().toLowerCase())}</code></li>
+<li><b>Folga remunerada:</b> <code>folga dia 24/11</code> · <code>desmarcar folga dia 24/11</code> · <code>saldo de HE</code> (usa ${hoursLabel(state.config.jornada)} de HE do mês)</li>
 <li><b>Corrigir:</b> <code>desfazer</code> apaga o último apontamento</li>
 </ul>
 Sem horário, lanço as horas corridas a partir das ${fmtMin(state.config.chatStart)}. A HE começa no fim das horas normais do dia e só entra quando as ${hoursLabel(state.config.jornada)} normais estiverem completas.
@@ -2029,6 +2220,7 @@ function prepareHE(d) {
   const dayEnd = dayEntries.reduce((m, e) => Math.max(m, e.end), 0);
   let start = d.start;
   d.he = true;
+  if (folgaOf(d.date)) return `${fmtDate(d.date)} está marcado como folga remunerada; não dá para lançar HE nesse dia.`;
   if (c.info.kind === 'util') {
     if (c.normal < cfg.jornada) {
       return `Ainda não consigo lançar HE em ${fmtDate(d.date)}. O dia tem ${fmtDur(c.normal)} de horas normais e precisa das ${hoursLabel(cfg.jornada)} completas antes da hora extra. Faltam ${fmtDur(cfg.jornada - c.normal)}.<br><span class="muted small">Dica: <code>aponta ${hoursLabel(cfg.jornada - c.normal)} ${d.date === todayISO() ? 'hoje' : 'no dia ' + fmtDate(d.date).slice(0, 5)}</code> e depois peça a HE de novo.</span>`;
@@ -2197,7 +2389,7 @@ function answerPending() {
   if (!list.length) { bot(`Tudo em dia! Nenhum dia deste mês está pendente no ${esc(toolName())}.`); return; }
   bot(`Faltam ${list.length} dia(s) para lançar no ${esc(toolName())} neste mês:
     <table><thead><tr><th>Dia</th><th class="num">Normal</th><th class="num">Exced.</th><th></th></tr></thead><tbody>${
-      list.map(x => `<tr><td>${fmtDate(x.date).slice(0, 5)} ${DOW_SHORT[fromISO(x.date).getDay()]}</td><td class="num">${fmtDur(x.c.normal)}</td><td class="num">${fmtDur(x.c.extra)}</td><td>${x.lv.changed ? 'alterado' : ''}</td></tr>`).join('')
+      list.map(x => `<tr><td>${fmtDate(x.date).slice(0, 5)} ${DOW_SHORT[fromISO(x.date).getDay()]}</td><td class="num">${fmtDur(x.c.normal)}</td><td class="num">${fmtDur(Math.max(0, x.c.extra - x.heUsed))}</td><td>${x.folga ? 'folga ' : ''}${x.lv.changed ? 'alterado' : ''}</td></tr>`).join('')
     }</tbody></table>
     <span class="muted small">Depois de lançar, marque na aba Dia ou me diga <code>lancei hoje no ${esc(toolName().toLowerCase())}</code>.</span>`);
 }
@@ -2208,11 +2400,64 @@ async function markFromChat(raw, on) {
   if (dt.error) { bot(esc(dt.error)); return; }
   const date = dt.date || today;
   const c = classifyDay(date, state.entries);
-  if (on && !c.segs.length) { bot(`Não há horas apontadas em ${fmtDate(date)} para marcar como lançadas.`); return; }
+  if (on && !c.segs.length && !folgaOf(date)) { bot(`Não há horas apontadas em ${fmtDate(date)} para marcar como lançadas.`); return; }
   await setLiveops(date, on);
   bot(on
-    ? `Marquei ${fmtDate(date)} como lançado no ${esc(toolName())} (${fmtDur(c.normal)} normais, ${fmtDur(c.extra)} excedentes).`
+    ? `Marquei ${fmtDate(date)} como lançado no ${esc(toolName())} (${fmtDur(dayTotals(date, c).normal)} normais, ${fmtDur(c.extra)} excedentes${folgaOf(date) ? ', folga remunerada' : ''}).`
     : `Desmarquei ${fmtDate(date)}. O dia volta a aparecer como pendente no ${esc(toolName())}.`);
+}
+
+function answerSaldo(raw, today) {
+  const q = parseQuery(raw.replace(/\b(saldo|banco)\b/gi, ' '), today);
+  const ym = (q.error || q.from === '0000-01-01' ? today : q.from).slice(0, 7);
+  const b = heBank(ym), j = state.config.jornada;
+  let html = `Banco de HE de <strong>${monthLabel(ym)}</strong>:<br>HE realizadas <strong>${fmtDur(b.realizadas)}</strong> · usadas em folgas <strong>${fmtDur(b.folgasMin)}</strong> · saldo <strong>${fmtSigned(b.saldo)}</strong>`;
+  if (b.folgas.length) html += `<table><thead><tr><th>Folga</th><th>HE usadas</th></tr></thead><tbody>${
+    b.folgas.map(f => `<tr><td class="num">${fmtDate(f.date).slice(0, 5)}</td><td>${esc(fromText(f)) || '—'}${f.missing ? ` <span class="badge warn">faltam ${fmtDur(f.missing)}</span>` : ''}</td></tr>`).join('')
+  }</tbody></table>`;
+  html += b.saldo >= j
+    ? `<br>Dá para tirar ${Math.floor(b.saldo / j)} folga(s) remunerada(s) neste mês. Ex.: <code>folga dia ${fmtDate(addDays(today, 1)).slice(0, 5)}</code>`
+    : `<br><span class="muted small">Para uma folga remunerada faltam ${fmtDur(j - Math.max(0, b.saldo))} de HE neste mês.</span>`;
+  bot(html);
+}
+
+async function folgaFromChat(raw, today, on) {
+  const dt = extractDates(norm(raw), today);
+  if (dt.error) return bot(esc(dt.error));
+  const dates = dt.dates.length ? dt.dates : [today];
+  if (!on) {
+    const have = dates.filter(d => folgaOf(d));
+    if (!have.length) return bot(`Não há folga remunerada marcada em ${dates.map(d => fmtDate(d)).join(', ')}.`);
+    have.forEach(d => delete state.folgas[d]);
+    await saveFolgas(); renderAll();
+    return bot(`Desmarquei a folga de ${have.map(d => fmtDate(d).slice(0, 5)).join(', ')}. As HE usadas voltam para o saldo do mês.`);
+  }
+  const rows = [], tmp = [];
+  for (const d of dates) {
+    const err = folgaError(d);
+    if (err) { rows.push({ d, err }); continue; }
+    const p = folgaPreview(d);
+    state.folgas[d] = { at: Date.now(), min: state.config.jornada }; tmp.push(d);
+    rows.push({ d, p });
+  }
+  tmp.forEach(d => delete state.folgas[d]);
+  const ok = rows.filter(x => !x.err);
+  const list = `<ul>${rows.map(x => x.err
+    ? `<li><b>${fmtDate(x.d).slice(0, 5)}</b> fica de fora: ${esc(x.err)}</li>`
+    : `<li><b>${fmtDate(x.d).slice(0, 5)} ${DOW_SHORT[fromISO(x.d).getDay()]}</b>: usa ${esc(fromText(x.p.f))}. Saldo depois: ${fmtSigned(x.p.saldoDepois)}</li>`).join('')}</ul>`;
+  if (!ok.length) return bot(`Não consegui marcar a folga.${list}`);
+  bot(`<strong>Folga remunerada — confere?</strong>${list}<span class="muted small">No ${esc(toolName())}, lance cada dia como ${hoursLabel(state.config.jornada)} trabalhadas e não lance essas HE.</span>`, [
+    { label: `Confirmar ${ok.length} folga(s)`, cls: 'primary', onClick: async () => {
+      const feitos = [];
+      for (const x of ok) { if (!folgaError(x.d)) { state.folgas[x.d] = { at: Date.now(), min: state.config.jornada }; feitos.push(x.d); } }
+      if (!feitos.length) return bot('Não gravei: o saldo de HE mudou e não cobre mais a folga.');
+      await saveFolgas();
+      state.selDate = feitos[0]; state.calMonth = feitos[0].slice(0, 7);
+      renderAll();
+      bot(`Pronto! Folga remunerada em ${feitos.map(d => fmtDate(d).slice(0, 5)).join(', ')}. Saldo de HE de ${monthLabel(feitos[0].slice(0, 7))}: ${fmtSigned(heBank(feitos[0].slice(0, 7)).saldo)}.`);
+    } },
+    { label: 'Cancelar', onClick: () => bot('Tudo bem, não marquei a folga.') }
+  ]);
 }
 
 function handleUndo() {
@@ -2258,6 +2503,9 @@ function handleChat(raw) {
 
   const intent = detectIntent(t);
   if (intent === 'help') return bot(helpHtml());
+  if (intent === 'he-saldo') return answerSaldo(raw, today);
+  if (intent === 'folga-on') return folgaFromChat(raw, today, true);
+  if (intent === 'folga-off') return folgaFromChat(raw, today, false);
   if (intent === 'cancel') { const had = !!state.chatPending; state.chatPending = null; return bot(had ? 'Tudo bem, cancelei.' : 'Não tinha nada pendente, mas estou por aqui.'); }
   if (intent === 'undo') return handleUndo();
   if (intent === 'lv-pending') return answerPending();
@@ -2282,8 +2530,17 @@ function handleChat(raw) {
 
 
 /* ================= Novidades (changelog) ================= */
-const APP_VERSION = '7.1';
+const APP_VERSION = '7.3';
 const CHANGELOG = [
+  { v: '7.3', data: '13/11/2026', itens: [
+    'Folga remunerada: um dia útil sem apontamentos pode virar folga paga com 8h de HE do próprio mês, das mais antigas para as mais recentes. Sem saldo suficiente, o programa recusa.',
+    'Saldo de HE na aba Dia, no quadro "HE e folgas remuneradas" dos Relatórios e no chat ("saldo de HE", "folga dia 24/11", "desmarcar folga dia 24/11").',
+    'Cada HE usada em folga aparece marcada na aba Dia, nos Relatórios e no CSV, para não ser lançada como HE no Liveops. O dia de folga conta como horas normais na meta do mês e na marcação do Liveops.'
+  ] },
+  { v: '7.2', data: '24/10/2026', itens: [
+    'Acesso só com o e-mail: sem senha. O e-mail fica lembrado neste navegador e a sessão continua aberta até você clicar em Sair.',
+    'Saem a recuperação de senha e a troca de senha.'
+  ] },
   { v: '7.1', data: '09/10/2026', itens: [
     'Relatórios agrupados por dia: nova coluna "Apontado" para marcar o lançamento no Liveops direto na tabela, dia a dia ou todos de uma vez.',
     'Histórico de 19/01 a 31/08/2026 incluído como horas já apontadas.'
@@ -2347,6 +2604,7 @@ function selectDate(d) {
   renderDay(); renderCalendar();
 }
 function renderAll() {
+  bankCache.clear();
   renderTimer(); renderDay(); renderCalendar(); renderTicketList();
   const active = $('.tabs button.active').dataset.tab;
   if (active === 'relatorios') renderReport();
@@ -2478,6 +2736,7 @@ function bind() {
   };
 
   $('#lvCheck').onchange = e => setLiveops(state.selDate, e.target.checked);
+  $('#fgBar').onclick = folgaBarClick;
 
   $('#kForm').onsubmit = async e => {
     e.preventDefault();
@@ -2523,7 +2782,7 @@ async function init() {
   await initCloud();
 }
 
-window.__apont = { state, setLiveopsMany, dayStatus, chart, renderChart, alertCheck, alertTargetMin, monthGoal, monthsInRange, extractDates, planMulti, synced, loadAll, get pending() { return pending; }, prepareHE, lvStatus, setLiveops, defaultTicket, pendingLiveops, classifyDay, dayInfo, holidayMap, easter, parseApontar, parseQuery, detectIntent, buildParts, validateParts, addParts, handleChat, segsInRange, extractTicket, extractDate };
+window.__apont = { state, heBank, setFolga, folgaError, folgaPreview, dayTotals, setLiveopsMany, dayStatus, chart, renderChart, alertCheck, alertTargetMin, monthGoal, monthsInRange, extractDates, planMulti, synced, loadAll, get pending() { return pending; }, prepareHE, lvStatus, setLiveops, defaultTicket, pendingLiveops, classifyDay, dayInfo, holidayMap, easter, parseApontar, parseQuery, detectIntent, buildParts, validateParts, addParts, handleChat, segsInRange, extractTicket, extractDate };
 init();
 })();
 </script>
