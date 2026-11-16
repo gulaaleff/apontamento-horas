@@ -546,6 +546,7 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
     <button class="chip" data-send="quanto apontei hoje?">Meu dia</button>
     <button class="chip" data-send="pendentes no liveops">Pendentes</button>
     <button class="chip" data-send="saldo de HE">Saldo HE</button>
+    <button class="chip" data-send="quanto falta para fechar o mês">Falta no mês</button>
     <button class="chip" data-send="ajuda">Ajuda</button>
   </div>
   <form class="chat-form" id="chatForm" autocomplete="off">
@@ -2187,6 +2188,7 @@ function detectIntent(t) {
     if (/\b(desmarc|cancel|remov|retir|tira|exclu|apag|desfaz)\w*/.test(t)) return 'folga-off';
     return 'folga-on';
   }
+  if (isMath(t)) return 'math';
   if (/\b(desfazer|desfaz|desfaca)\b/.test(t) || (/\b(apag\w*|exclu\w*|remov\w*|delet\w*)\b/.test(t) && /\bultim/.test(t))) return 'undo';
   if (/^\s*(cancel\w*|nao|esquece)\b/.test(t)) return 'cancel';
   const tool = norm(toolName()).trim();
@@ -2196,7 +2198,9 @@ function detectIntent(t) {
     if (/\b(marc|lancei|apontei|lancad|apontad|feito|conclu|ok)\w*/.test(t)) return 'lv-mark';
     return 'lv-pending';
   }
-  if (/\b(quanto|quantas|total|resumo|relatorio|saldo)\b/.test(t) || /^\s*horas?\s+d[oae]/.test(t)) return 'query';
+  if (/\b(quanto|quantas|quantos|total|resumo|relatorio|saldo|soma|somar|some|somatorio|media|maior|menor|compar\w*|calcul\w*|quinzena|valor)\b/.test(t) || /^\s*horas?\s+d[oae]/.test(t)) return 'query';
+  if ((/\b(qual|quais)\b/.test(t) && /\b(dias?|chamados?|semanas?|mes)\b/.test(t)) || /\bpor (dia|semana|chamado|motivo|tipo)\b/.test(t) || /\b(dia a dia|motivo)\b/.test(t)) return 'query';
+  if (/\b(falta|faltam|meta|preciso|precisa|desde|ultim[oa]s)\b/.test(t) && !/\b(apont|lanc|registr|inclu)\w*/.test(t)) return 'query';
   if (HE_RE.test(t) && (/\b(apont|lanc|registr|marc|inclu|adicion|coloc|faz|fiz|bot)\w*/.test(t) || /\d/.test(t))) return 'he';
   if (/\b(apont|lanc|lanca|registr|marc|inclu)\w*/.test(t)) return 'apontar';
   if (/\d\s*(h|hs|horas?|min)\b/.test(t) || /\bdas\s+\d/.test(t)) return 'apontar';
@@ -2259,6 +2263,8 @@ const helpHtml = () => {
 <li><b>Consultar:</b> <code>quanto apontei hoje?</code> · <code>total da semana</code> · <code>horas do chamado 476077 em setembro</code></li>
 <li><b>${esc(toolName())}:</b> <code>pendentes no ${esc(toolName().toLowerCase())}</code> · <code>lancei hoje no ${esc(toolName().toLowerCase())}</code></li>
 <li><b>Folga remunerada:</b> <code>folga dia 24/11</code> · <code>desmarcar folga dia 24/11</code> · <code>saldo de HE</code> (usa ${hoursLabel(state.config.jornada)} de HE do mês)</li>
+<li><b>Contas:</b> <code>soma das horas normais e excedentes de 03/11 até 13/11</code> · <code>média por dia em outubro</code> · <code>quanto falta para fechar o mês</code> · <code>quantas HE na 1ª quinzena</code> · <code>dia com mais HE em novembro</code> · <code>horas por chamado nos últimos 30 dias</code> · <code>compare outubro x novembro</code> · <code>valor das horas do mês a R$ 85 com adicional de 50%</code></li>
+<li><b>Calculadora:</b> <code>8h30 + 2h15 - 45min</code> · <code>8h x 22</code> · <code>03:45 em decimal</code> · <code>1,75 em horas</code></li>
 <li><b>Corrigir:</b> <code>desfazer</code> apaga o último apontamento</li>
 </ul>
 Sem horário, lanço as horas corridas a partir das ${fmtMin(state.config.chatStart)}. A HE começa no fim das horas normais do dia e só entra quando as ${hoursLabel(state.config.jornada)} normais estiverem completas.
@@ -2426,6 +2432,281 @@ async function confirmDraft(d) {
   bot(`Pronto! ${d.he ? 'HE lançada' : 'Horas lançadas'} no chamado ${esc(d.ticket.toUpperCase())} em ${fmtDate(d.date)}, ${fmtMin(d.start)}–${fmtMin(d.end)}. O dia está com ${fmtDur(c.normal)} normais e ${fmtDur(c.extra)} excedentes.`);
 }
 
+/* ================= Chat: contas ================= */
+// Período em texto livre: intervalos, "desde", "últimos N dias", quinzenas, semanas, meses, ano e datas soltas.
+const DATE_TK = '(\\d{1,2})(?:[\\/.](\\d{1,2})(?:[\\/.](\\d{2,4}))?)?';
+const MONTH_RE = `(${Object.keys(MONTH_IDX).join('|')})(?:\\s*(?:de|\\/)?\\s*(20\\d{2}))?`;
+function monthPeriod(ym) { return { from: ym + '-01', to: monthEnd(ym), label: monthLabel(ym), ym }; }
+function shiftMonth(ym, n) { const d = fromISO(ym + '-01'); d.setMonth(d.getMonth() + n); return toISO(d).slice(0, 7); }
+function parsePeriod(t, today) {
+  const ty = +today.slice(0, 4), tm = +today.slice(5, 7), ym = today.slice(0, 7);
+  const fixY = y => { y = y ? +y : ty; return y < 100 ? y + 2000 : y; };
+  let m;
+  m = new RegExp(`\\b(?:do dia|dos dias|desde o dia|entre os dias|entre o dia|entre|de|dia|dias)\\s+${DATE_TK}\\s+(?:ate o dia|ate dia|ate|ao dia|ao|a|e|-)\\s+(?:o dia\\s+|dia\\s+)?${DATE_TK}\\b(?!\\s*(?:h|hs|hrs|horas?|min)\\b)`).exec(t);
+  if (m && (m[2] || m[5] || /\bdias?\b/.test(m[0]))) {
+    const m2 = m[5] ? +m[5] : tm, y2 = m[6];
+    const to = mkDate(fixY(y2), m2, +m[4]);
+    const from = mkDate(fixY(m[3] || y2), m[2] ? +m[2] : m2, +m[1]);
+    if (!from || !to) return { error: 'Intervalo de datas inválido: ' + m[0].trim() };
+    if (from > to) return { error: 'No intervalo, a data inicial precisa vir antes da final.' };
+    return { from, to, label: `de ${fmtDate(from)} a ${fmtDate(to)}`, explicit: true };
+  }
+  m = new RegExp(`\\bdesde\\s+(?:o dia\\s+|dia\\s+)?${DATE_TK}\\b(?!\\s*(?:h|hs|horas?|min)\\b)`).exec(t);
+  if (m && (m[2] || /dia/.test(m[0]))) {
+    const from = mkDate(fixY(m[3]), m[2] ? +m[2] : tm, +m[1]);
+    if (!from) return { error: 'Data inválida: ' + m[0].trim() };
+    return { from, to: today, label: `de ${fmtDate(from)} até hoje`, explicit: true };
+  }
+  m = /\bultim[oa]s?\s+(\d{1,3})\s+(dias?|semanas?|mes|meses)\b/.exec(t);
+  if (m) {
+    const n = Math.max(1, +m[1]);
+    if (/^dia/.test(m[2])) return { from: addDays(today, -(n - 1)), to: today, label: `nos últimos ${n} dias`, explicit: true };
+    if (/^semana/.test(m[2])) return { from: addDays(today, -(n * 7 - 1)), to: today, label: `nas últimas ${n} semanas`, explicit: true };
+    const f = shiftMonth(ym, -(n - 1)) + '-01';
+    return { from: f, to: monthEnd(ym), label: `nos últimos ${n} meses`, explicit: true };
+  }
+  m = /\b(primeira|1[aªo]?|segunda|2[aªo]?)\s+quinzena\b/.exec(t);
+  if (m) {
+    const mm = new RegExp(`\\b${MONTH_RE}`).exec(t);
+    const qym = mm ? `${mm[2] || ty}-${pad(MONTH_IDX[mm[1]])}` : (/mes passado/.test(t) ? shiftMonth(ym, -1) : ym);
+    const first = /^(primeira|1)/.test(m[1]);
+    return first ? { from: qym + '-01', to: qym + '-15', label: `na 1ª quinzena de ${monthLabel(qym)}`, explicit: true }
+                 : { from: qym + '-16', to: monthEnd(qym), label: `na 2ª quinzena de ${monthLabel(qym)}`, explicit: true };
+  }
+  if (/semana passada|ultima semana/.test(t)) { const f = addDays(mondayOf(today), -7); return { from: f, to: addDays(f, 6), label: 'na semana passada', explicit: true }; }
+  if (/\b(esta|essa|nesta|nessa|desta|dessa)\s+semana\b|\bsemana atual\b/.test(t)) { const f = mondayOf(today); return { from: f, to: addDays(f, 6), label: 'nesta semana', explicit: true }; }
+  if (/mes passado|ultimo mes|mes anterior/.test(t)) return { ...monthPeriod(shiftMonth(ym, -1)), label: `em ${monthLabel(shiftMonth(ym, -1))}`, explicit: true };
+  m = new RegExp(`\\b${MONTH_RE}`).exec(t);
+  if (m) { const p = `${m[2] || ty}-${pad(MONTH_IDX[m[1]])}`; return { ...monthPeriod(p), label: `em ${monthLabel(p)}`, explicit: true }; }
+  if (/\bmes\b/.test(t.replace(/\b(por|cada) mes\b/g, ''))) return { ...monthPeriod(ym), label: `em ${monthLabel(ym)}`, explicit: true };
+  if (/\bsemana\b/.test(t.replace(/\b(por|cada) semana\b/g, ''))) { const f = mondayOf(today); return { from: f, to: addDays(f, 6), label: 'nesta semana', explicit: true }; }
+  if (/ano passado/.test(t)) return { from: `${ty - 1}-01-01`, to: `${ty - 1}-12-31`, label: `em ${ty - 1}`, explicit: true };
+  m = /\b(20\d{2})\b/.exec(t);
+  if (m || /\b(este|esse|neste|nesse|no)\s+ano\b/.test(t)) { const y = m ? m[1] : ty; return { from: `${y}-01-01`, to: `${y}-12-31`, label: `em ${y}`, explicit: true }; }
+  const d = extractDate(t, today);
+  if (d.error) return { error: d.error };
+  if (d.date) return { from: d.date, to: d.date, label: d.date === today ? 'hoje' : `em ${fmtDate(d.date)}`, explicit: true };
+  return null;
+}
+
+// Minutos de HE de um trecho já usados em folga remunerada.
+const usedOfSeg = s => { if (s.type === 'Normal') return 0; const it = heBank(s.date.slice(0, 7)).byKey.get(segKey(s)); return it ? it.used.reduce((a, x) => a + x.min, 0) : 0; };
+const reasonGroup = r => /^Feriado/.test(r) ? 'Feriado' : /^Acima/.test(r) ? r : r || 'Excedente';
+
+// Números do período: excedente sem as HE usadas em folga; folga entra como hora normal (como no Liveops).
+function calcStats(from, to, ticket) {
+  const segs = segsInRange(from, to, ticket);
+  const days = new Map(), tickets = new Map(), reasons = new Map();
+  let normal = 0, extra = 0, heUsed = 0;
+  for (const s of segs) {
+    const d = s.end - s.start, u = usedOfSeg(s);
+    const day = days.get(s.date) || { date: s.date, normal: 0, extra: 0 };
+    const tk = tickets.get(s.ticket) || { key: s.ticket, normal: 0, extra: 0 };
+    if (s.type === 'Normal') { normal += d; day.normal += d; tk.normal += d; }
+    else { extra += d - u; heUsed += u; day.extra += d - u; tk.extra += d - u; if (d - u > 0) reasons.set(reasonGroup(s.reason), (reasons.get(reasonGroup(s.reason)) || 0) + d - u); }
+    days.set(s.date, day); tickets.set(s.ticket, tk);
+  }
+  const folgas = ticket ? [] : Object.keys(state.folgas).filter(d => d >= from && d <= to).sort();
+  let folgaMin = 0;
+  for (const f of folgas) { const m = state.folgas[f].min; folgaMin += m; normal += m; const day = days.get(f) || { date: f, normal: 0, extra: 0 }; day.normal += m; day.folga = true; days.set(f, day); }
+  let uteis = 0;
+  for (let d = from; d <= to && uteis < 400; d = addDays(d, 1)) if (dayInfo(d).kind === 'util') uteis++;
+  const list = [...days.values()].sort((a, b) => a.date < b.date ? -1 : 1);
+  return { from, to, segs, normal, extra, total: normal + extra, heUsed, folgaMin, folgas, days: list, tickets: [...tickets.values()], reasons: [...reasons.entries()].sort((a, b) => b[1] - a[1]), uteis,
+    worked: list.filter(x => x.normal + x.extra > 0 && !x.folga).length, comHE: list.filter(x => x.extra > 0).length,
+    fds: list.filter(x => x.extra > 0 && dayInfo(x.date).kind !== 'util').length };
+}
+const hh = m => `<b>${fmtSigned(m)}</b> <span class="muted small">(${(m / 60).toFixed(2).replace('.', ',')} h)</span>`;
+const parseBRNum = s => +String(s).replace(/\.(?=\d{3}\b)/g, '').replace(',', '.');
+const fmtMoney = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function answerCalc(raw, today) {
+  const tk = extractTicket(raw);
+  const t = norm(tk.text);
+  const ticket = tk.ticket;
+  const wantN = /\bnorma(l|is)\b/.test(t), wantE = /\b(excedentes?|extras?|he)\b/.test(t);
+  const want = {
+    media: /\bmedia/.test(t),
+    porDia: /\b(dia a dia|por dia|cada dia|diari\w*)\b/.test(t) && !/\bmedia/.test(t),
+    porSemana: /\b(por semana|cada semana|semanal)\b/.test(t),
+    porChamado: /\b(por chamado|cada chamado|por ticket|chamados)\b/.test(t),
+    topChamado: /\bchamado\b/.test(t) && /\b(mais|maior)\b/.test(t),
+    topDia: /\bdias?\b/.test(t) && /\b(mais|maior|menos|menor)\b/.test(t) && !/\bchamado\b/.test(t),
+    dias: /\b(quantos dias|dias trabalhad\w*|dias com he|dias uteis)\b/.test(t),
+    falta: /\b(falta|faltam|meta|preciso|precisa|necessari\w*|fechar o mes)\b/.test(t),
+    motivo: /\b(motivo|por tipo|tipo de he)\b/.test(t),
+    compara: /\b(compar\w*|versus|vs)\b/.test(t) || (/\sx\s/.test(t) && (t.match(new RegExp(`\\b${MONTH_RE}`, 'g')) || []).length >= 2)
+  };
+  // valor em R$ e adicional de HE
+  const rateM = /r\$\s*([\d.]+(?:,\d+)?)/.exec(t) || /\b([\d.]+(?:,\d+)?)\s*(?:reais|por hora|\/h|a hora)\b/.exec(t);
+  const rate = rateM ? parseBRNum(rateM[1]) : null;
+  const addM = /adicional de\s*(\d{1,3})\s*%|(\d{1,3})\s*%\s*(?:de adicional|na he|nas he|no excedente)/.exec(t);
+  const adicional = addM ? +(addM[1] || addM[2]) : 0;
+
+  if (want.compara) return answerCompare(t, today, ticket);
+
+  let per = parsePeriod(t, today);
+  if (per && per.error) return bot(esc(per.error));
+  if (!per) {
+    const mesInteiro = want.media || want.falta || want.dias || want.topDia || want.porDia || want.porSemana || want.porChamado || want.topChamado || want.motivo || rate !== null;
+    const ym = today.slice(0, 7);
+    per = mesInteiro ? { ...monthPeriod(ym), label: `em ${monthLabel(ym)}` } : (ticket ? { from: '0000-01-01', to: '9999-12-31', label: 'em todo o período' } : { from: today, to: today, label: 'hoje' });
+  }
+  const st = calcStats(per.from, per.to, ticket);
+  const single = per.from === per.to;
+  let html = `${ticket ? `Chamado <strong>${esc(ticket)}</strong> ` : ''}<strong>${esc(per.label)}</strong>${!single && per.from !== '0000-01-01' && !/^de \d/.test(per.label) ? ` <span class="muted small">(${fmtDate(per.from)} a ${fmtDate(per.to)})</span>` : ''}:<br>`;
+  if (!st.segs.length && !st.folgaMin) {
+    html += 'nenhuma hora apontada.';
+    if (!want.falta) return bot(html);
+  } else if (wantN && !wantE) html += `Horas normais: ${hh(st.normal)}`;
+  else if (wantE && !wantN) html += `Excedente: ${hh(st.extra)}`;
+  else html += `Normal ${hh(st.normal)} + Excedente ${hh(st.extra)} = ${hh(st.total)}`;
+  const notas = [];
+  if (st.folgaMin) notas.push(`normais incluem ${fmtDur(st.folgaMin)} de folga remunerada`);
+  if (st.heUsed) notas.push(`${fmtDur(st.heUsed)} de HE usadas em folga ficaram fora do excedente`);
+  if (notas.length) html += `<br><span class="muted small">${esc(notas.join('; '))}.</span>`;
+  if (!single && st.segs.length) html += `<br><span class="muted small">${st.worked} dia(s) com horas · ${st.uteis} dia(s) útil(eis) no período${st.comHE ? ` · ${st.comHE} com excedente` : ''}${st.folgas.length ? ` · ${st.folgas.length} folga(s)` : ''}</span>`;
+
+  if (want.media && st.worked) {
+    const n = st.worked, nu = st.uteis || 1;
+    html += `<br><br><b>Média por dia trabalhado</b> (${n}): Normal ${hh(Math.round(st.normal / n))} · Excedente ${hh(Math.round(st.extra / n))} · Total ${hh(Math.round(st.total / n))}`;
+    if (st.uteis) html += `<br><b>Média por dia útil</b> (${nu}): Total ${hh(Math.round(st.total / nu))}`;
+  }
+  if (want.dias) html += `<br><br>Dias com horas: <b>${st.worked}</b> · dias úteis no período: <b>${st.uteis}</b> · dias com excedente: <b>${st.comHE}</b> · fins de semana/feriados trabalhados: <b>${st.fds}</b>${st.folgas.length ? ` · folgas: <b>${st.folgas.length}</b>` : ''}`;
+  if (want.topDia && st.days.length) {
+    const key = wantE && !wantN ? 'extra' : wantN && !wantE ? 'normal' : null;
+    const val = x => key ? x[key] : x.normal + x.extra;
+    const arr = st.days.filter(x => !x.folga && val(x) > 0).sort((a, b) => val(b) - val(a) || (a.date < b.date ? -1 : 1));
+    if (arr.length) {
+      const menos = /\b(menos|menor)\b/.test(t);
+      const top = menos ? arr.slice(-3).reverse() : arr.slice(0, 3);
+      html += `<br><br>${menos ? 'Dias com menos' : 'Dias com mais'} ${key === 'extra' ? 'excedente' : key === 'normal' ? 'horas normais' : 'horas'}: ${top.map(x => `<b>${fmtDate(x.date).slice(0, 5)} ${DOW_SHORT[fromISO(x.date).getDay()]}</b> ${fmtDur(val(x))}`).join(' · ')}`;
+    }
+  }
+  if (want.topChamado && st.tickets.length) {
+    const arr = st.tickets.slice().sort((a, b) => (b.normal + b.extra) - (a.normal + a.extra));
+    html += `<br><br>Chamado com mais horas: <b>${esc(arr[0].key)}</b> ${fmtDur(arr[0].normal + arr[0].extra)}${arr[1] ? ` · depois ${esc(arr[1].key)} ${fmtDur(arr[1].normal + arr[1].extra)}` : ''}`;
+  }
+  if ((want.motivo || (wantE && !wantN)) && st.reasons.length > 1 || want.motivo && st.reasons.length) {
+    html += `<table><thead><tr><th>Motivo do excedente</th><th class="num">Horas</th></tr></thead><tbody>${st.reasons.map(([r, m]) => `<tr><td>${esc(r)}</td><td class="num">${fmtDur(m)}</td></tr>`).join('')}</tbody></table>`;
+  }
+  if (want.porDia && st.days.length) {
+    html += `<table><thead><tr><th>Dia</th><th class="num">Normal</th><th class="num">Exced.</th><th class="num">Total</th></tr></thead><tbody>${
+      st.days.slice(0, 40).map(x => `<tr><td class="num">${fmtDate(x.date).slice(0, 5)} ${DOW_SHORT[fromISO(x.date).getDay()]}${x.folga ? ' folga' : ''}</td><td class="num">${fmtDur(x.normal)}</td><td class="num">${fmtDur(x.extra)}</td><td class="num">${fmtDur(x.normal + x.extra)}</td></tr>`).join('')
+    }</tbody></table>${st.days.length > 40 ? `<span class="muted small">+${st.days.length - 40} dia(s). Veja em Relatórios.</span>` : ''}`;
+  }
+  if (want.porSemana && st.days.length) {
+    const wk = new Map();
+    st.days.forEach(x => { const k = mondayOf(x.date); const g = wk.get(k) || { normal: 0, extra: 0 }; g.normal += x.normal; g.extra += x.extra; wk.set(k, g); });
+    html += `<table><thead><tr><th>Semana</th><th class="num">Normal</th><th class="num">Exced.</th><th class="num">Total</th></tr></thead><tbody>${
+      [...wk.entries()].sort().map(([k, g]) => `<tr><td class="num">${fmtDate(k).slice(0, 5)} a ${fmtDate(addDays(k, 6)).slice(0, 5)}</td><td class="num">${fmtDur(g.normal)}</td><td class="num">${fmtDur(g.extra)}</td><td class="num">${fmtDur(g.normal + g.extra)}</td></tr>`).join('')
+    }</tbody></table>`;
+  }
+  if ((want.porChamado || (!ticket && !single && !want.media && !want.dias && !want.topDia && !want.topChamado && !want.porDia && !want.porSemana && !want.falta && rate === null && st.tickets.length > 1))) {
+    const arr = st.tickets.slice().sort((a, b) => (b.normal + b.extra) - (a.normal + a.extra));
+    html += `<table><thead><tr><th>Chamado</th><th class="num">Normal</th><th class="num">Exced.</th></tr></thead><tbody>${
+      arr.slice(0, 12).map(x => `<tr><td>${esc(x.key)}</td><td class="num">${fmtDur(x.normal)}</td><td class="num">${fmtDur(x.extra)}</td></tr>`).join('')
+    }${st.folgaMin ? `<tr><td>Folga remunerada</td><td class="num">${fmtDur(st.folgaMin)}</td><td class="num">00:00</td></tr>` : ''}</tbody></table>${arr.length > 12 ? `<span class="muted small">+${arr.length - 12} chamado(s).</span>` : ''}`;
+  }
+  if (single && ticket && st.segs.length) html += segsTable(st.segs);
+  if (want.falta) {
+    const ym = (per.explicit ? per.to : today).slice(0, 7), g = monthGoal(ym);
+    const ms = calcStats(ym + '-01', monthEnd(ym), '');
+    const faltaMes = Math.max(0, g.meta - ms.normal), faltaHoje = Math.max(0, g.metaDecorrida - ms.normal);
+    let rest = 0;
+    for (let d = addDays(today, 1); d <= monthEnd(ym); d = addDays(d, 1)) if (d.slice(0, 7) === ym && dayInfo(d).kind === 'util' && !folgaOf(d)) rest++;
+    if (ym > today.slice(0, 7)) rest = g.dias;
+    html += `<br><br><b>Meta de ${monthLabel(ym)}</b>: ${fmtDur(g.meta)} normais (${g.dias} dias úteis × ${hoursLabel(state.config.jornada)}). Já tem ${hh(ms.normal)}.`;
+    html += `<br>Falta até hoje: ${hh(faltaHoje)} · falta no mês: ${hh(faltaMes)}`;
+    if (faltaMes && rest) html += `<br>Para fechar o mês: ${hh(Math.ceil(faltaMes / rest))} por dia útil nos ${rest} dia(s) útil(eis) que restam.`;
+    else if (!faltaMes) html += `<br>A meta de horas normais do mês já está completa.`;
+  }
+  if (rate !== null && rate > 0) {
+    const base = wantE && !wantN ? 0 : st.normal, ext = wantN && !wantE ? 0 : st.extra;
+    const vN = base / 60 * rate, vE = ext / 60 * rate * (1 + adicional / 100);
+    html += `<br><br><b>Valor a ${fmtMoney(rate)}/h</b>${adicional ? ` (excedente com +${adicional}%)` : ''}: ${base ? `normal ${fmtMoney(vN)}` : ''}${base && ext ? ' + ' : ''}${ext ? `excedente ${fmtMoney(vE)}` : ''} = <b>${fmtMoney(vN + vE)}</b>`;
+  }
+  if (single && !ticket && st.segs.length) {
+    const lv = lvStatus(per.from);
+    html += `<br><span class="muted small">${esc(toolName())}: ${lv.done ? (lv.changed ? 'marcado, mas o dia mudou depois' : 'já lançado') : 'ainda pendente'}.</span>`;
+  }
+  bot(html);
+}
+
+function answerCompare(t, today, ticket) {
+  const ym = today.slice(0, 7), ty = +today.slice(0, 4);
+  const pers = [];
+  for (const m of t.matchAll(new RegExp(`\\b${MONTH_RE}`, 'g'))) { const p = `${m[2] || ty}-${pad(MONTH_IDX[m[1]])}`; if (!pers.some(x => x.ym === p)) pers.push(monthPeriod(p)); }
+  if (/mes passado|ultimo mes|mes anterior/.test(t)) pers.push(monthPeriod(shiftMonth(ym, -1)));
+  if (/\b(este|esse|deste|desse|neste|nesse)\s+mes\b|\bmes atual\b/.test(t)) pers.push(monthPeriod(ym));
+  if (/semana/.test(t)) {
+    if (/semana passada|ultima semana/.test(t)) { const f = addDays(mondayOf(today), -7); pers.push({ from: f, to: addDays(f, 6), label: 'semana passada' }); }
+    if (/\b(esta|essa|desta|dessa|nesta|nessa)\s+semana\b|semana atual/.test(t)) { const f = mondayOf(today); pers.push({ from: f, to: addDays(f, 6), label: 'esta semana' }); }
+  }
+  if (pers.length < 2) { pers.length = 0; pers.push(monthPeriod(shiftMonth(ym, -1)), monthPeriod(ym)); }
+  const rows = pers.map(p => ({ p, s: calcStats(p.from, p.to, ticket) }));
+  const a = rows[0].s, b = rows[rows.length - 1].s, dif = b.total - a.total;
+  bot(`Comparação${ticket ? ` do chamado <strong>${esc(ticket)}</strong>` : ''}:
+    <table><thead><tr><th>Período</th><th class="num">Normal</th><th class="num">Exced.</th><th class="num">Total</th><th class="num">Dias</th></tr></thead><tbody>${
+      rows.map(r => `<tr><td style="text-transform:capitalize">${esc(r.p.label)}</td><td class="num">${fmtDur(r.s.normal)}</td><td class="num">${fmtDur(r.s.extra)}</td><td class="num">${fmtDur(r.s.total)}</td><td class="num">${r.s.worked}</td></tr>`).join('')
+    }</tbody></table>
+    Diferença no total (${esc(rows[rows.length - 1].p.label)} − ${esc(rows[0].p.label)}): ${hh(dif)} · no excedente: ${hh(b.extra - a.extra)}`);
+}
+
+// Contas com horas: "8h30 + 2h15 - 45min", "8h x 22", "03:45 em decimal", "1,75 em horas", "40h / 5".
+function mathCore(t) {
+  return t.replace(/\bdividid[oa] por\b/g, '/').replace(/\bvezes\b/g, '*').replace(/\bmais\b/g, '+').replace(/\bmenos\b/g, '-')
+    .replace(/\b(quanto (e|da|fica|sao)|quantas horas (e|da|sao|ficam)|calcul\w*|conta|convert\w*|em decimal|para decimal|em horas|para horas|em hh:?mm|resultado|de|dias?|horas? por dia)\b/g, ' ')
+    .replace(/[=?]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function isMath(t) {
+  const c = mathCore(t);
+  if (!c || !/\d/.test(c) || !/^[\d\s:.,+\-*x\/()hminsora]+$/.test(c)) return false;
+  if (/\b\d{1,2}\/\d{1,2}\b/.test(c) || (c.match(/[a-z]+/g) || []).some(w => !/^(h|hs|hr|hrs|horas?|m|min|mins|minutos?|x)$/.test(w))) return false;
+  return /[+*\/]|\s[-x]\s|\d\s*[-x]\s*\d/.test(c) || /decimal|em horas|para horas|convert|hh:?mm/.test(t);
+}
+function evalHoras(t) {
+  const shown = mathCore(t);
+  const c = shown.replace(/(\d),(\d)/g, '$1.$2');
+  const toks = [];
+  const re = /\s*(?:(\d+):(\d{2})(?!\d)|(\d+(?:\.\d+)?)\s*h(?:rs?|oras?|s)?\s*(?:(\d{1,2})\s*(?:m(?:in)?s?)?)?|(\d+(?:\.\d+)?)\s*m(?:in(?:utos?)?)?s?\b|(\d+(?:\.\d+)?)|([+\-*x\/()]))/y;
+  let m;
+  re.lastIndex = 0;
+  while (re.lastIndex < c.length) {
+    const at = re.lastIndex;
+    m = re.exec(c);
+    if (!m || re.lastIndex === at) { if (/^\s*$/.test(c.slice(at))) break; return { error: 'Não entendi a conta. Ex.: <code>8h30 + 2h15 - 45min</code>' }; }
+    if (m[1] !== undefined) toks.push({ v: +m[1] * 60 + +m[2], dur: true });
+    else if (m[3] !== undefined) toks.push({ v: Math.round(+m[3] * 60) + +(m[4] || 0), dur: true });
+    else if (m[5] !== undefined) toks.push({ v: +m[5], dur: true });
+    else if (m[6] !== undefined) toks.push({ v: +m[6], dur: false });
+    else toks.push({ op: m[7] === 'x' ? '*' : m[7] });
+  }
+  let i = 0;
+  const peek = () => toks[i], fail = msg => { throw new Error(msg); };
+  const asDur = x => x.dur ? x : { v: x.v * 60, dur: true };
+  function expr() { let a = term(); while (peek() && (peek().op === '+' || peek().op === '-')) { const op = toks[i++].op, b = term(); if (a.dur || b.dur) { a = asDur(a); b.dur || (b = asDur(b)); } a = { v: op === '+' ? a.v + b.v : a.v - b.v, dur: a.dur }; } return a; }
+  function term() { let a = factor(); while (peek() && (peek().op === '*' || peek().op === '/')) { const op = toks[i++].op, b = factor();
+    if (op === '*') { if (a.dur && b.dur) fail('Não dá para multiplicar horas por horas. Use um número: <code>8h x 22</code>'); a = { v: a.v * b.v, dur: a.dur || b.dur }; }
+    else { if (!b.v) fail('Divisão por zero.'); if (!a.dur && b.dur) fail('Não dá para dividir um número por horas.'); a = { v: a.v / b.v, dur: a.dur && !b.dur }; } } return a; }
+  function factor() { const x = toks[i++]; if (!x) fail('Conta incompleta.');
+    if (x.op === '-') { const f = factor(); return { v: -f.v, dur: f.dur }; }
+    if (x.op === '(') { const e = expr(); if (!peek() || peek().op !== ')') fail('Faltou fechar o parêntese.'); i++; return e; }
+    if (x.op) fail('Conta mal formada.'); return x; }
+  try { const r = expr(); if (i < toks.length) fail('Conta mal formada.'); return { r, c: shown }; }
+  catch (e) { return { error: e.message }; }
+}
+function answerMath(raw) {
+  const t = norm(raw);
+  const res = evalHoras(t);
+  if (res.error) return bot(res.error);
+  let { r } = res;
+  if (!r.dur && /em horas|para horas|hh:?mm/.test(t)) r = { v: r.v * 60, dur: true };
+  const expr = esc(res.c.replace(/\*/g, '×'));
+  if (r.dur) { const m = Math.round(r.v); return bot(`${expr} = ${hh(m)}${Math.abs(m) >= 1440 ? ` <span class="muted small">· ${(m / state.config.jornada).toFixed(2).replace('.', ',')} dia(s) de ${hoursLabel(state.config.jornada)}</span>` : ''}`); }
+  return bot(`${expr} = <b>${(Math.round(r.v * 100) / 100).toLocaleString('pt-BR')}</b>`);
+}
+
 function answerQuery(q) {
   const segs = segsInRange(q.from, q.to, q.ticket);
   const t = totalsOf(segs);
@@ -2581,7 +2862,8 @@ function handleChat(raw) {
   if (intent === 'lv-pending') return answerPending();
   if (intent === 'lv-mark') return markFromChat(raw, true);
   if (intent === 'lv-unmark') return markFromChat(raw, false);
-  if (intent === 'query') { const q = parseQuery(raw, today); return q.error ? bot(esc(q.error)) : answerQuery(q); }
+  if (intent === 'math') return answerMath(raw);
+  if (intent === 'query') return answerCalc(raw, today);
   if (intent === 'he') {
     const r = parseApontar(raw.replace(/(\d)\s*HE\b/gi, '$1h '), today);
     if (r.error) return bot(esc(r.error.replace('aponta 8h hoje no INC0012345', '2h de HE hoje')) + '<br><span class="muted small">Exemplo: <code>2h de HE hoje</code></span>');
@@ -2600,8 +2882,13 @@ function handleChat(raw) {
 
 
 /* ================= Novidades (changelog) ================= */
-const APP_VERSION = '7.4';
+const APP_VERSION = '7.5';
 const CHANGELOG = [
+  { v: '7.5', data: '16/11/2026', itens: [
+    'Chat faz contas: somas por intervalo ("de 03/11 até 13/11", "desde 01/11", "últimos 7 dias", quinzenas, semanas, meses), só normais ou só excedentes, médias, dias com mais horas, horas por dia, semana ou chamado, motivo do excedente e quantos dias foram trabalhados.',
+    'Meta do mês pelo chat: quanto falta até hoje e no mês, e quantas horas por dia útil faltam para fechar.',
+    'Comparação entre meses ou semanas, valor em R$ por hora (com adicional de HE) e calculadora de horas ("8h30 + 2h15", "8h x 22", "03:45 em decimal").'
+  ] },
   { v: '7.4', data: '13/11/2026', itens: [
     'Relatórios descontam do excedente as HE usadas em folga e somam a folga às horas normais, como vai para o Liveops. Os cartões mostram quanto foi usado em folga.',
     'Ao marcar uma folga, o pop-up lista os dias de HE do mês já marcados; desmarque os que não devem ser usados. O botão só libera com HE suficiente.'
