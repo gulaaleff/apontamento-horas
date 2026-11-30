@@ -3,35 +3,46 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Apontamento de Horas</title>
+<title>apontei.</title>
+<meta name="theme-color" content="#16181D">
+<meta name="application-name" content="apontei.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js"></script>
 <style>
 :root{
-  --bg:#f5f6f8; --surface:#ffffff; --surface-2:#f0f2f5; --border:#dde2e8; --text:#1b2330; --muted:#5b6878;
-  --accent:#1f64d6; --accent-soft:#e3ecfb; --on-accent:#fff;
-  --normal:#23794a; --normal-bg:#e1f2e8; --extra:#a94f0b; --extra-bg:#fbe8d8;
-  --danger:#c02d2d; --danger-bg:#fae3e3; --holiday:#7d36ad; --holiday-bg:#efe2f7;
-  --weekend-bg:#eceff3; --warn:#8a5d00; --warn-bg:#fff2cf;
-  --radius:10px; --shadow:0 1px 2px rgba(16,24,40,.06);
-  --ch1:#1f64d6; --ch2:#a94f0b;
+  --bg:#f6f6f9; --surface:#ffffff; --surface-2:#eeeef3; --border:#e3e4ea; --text:#16181d; --muted:#5c6070;
+  --accent:#4338ca; --accent-soft:#e7e6ff; --on-accent:#fff;
+  --normal:#4338ca; --normal-bg:#e7e6ff; --extra:#8a5200; --extra-bg:#fff1d6;
+  --danger:#c02d2d; --danger-bg:#fae3e3; --holiday:#0f766e; --holiday-bg:#dcf3ef;
+  --weekend-bg:#ececf1; --warn:#8a5200; --warn-bg:#fff1d6;
+  --radius:12px; --shadow:0 1px 2px rgba(22,24,29,.06);
+  --ch1:#4338ca; --ch2:#f5a524;
+  --brand:#16181d; --brand-2:#22252c; --brand-line:#34373f; --amber:#f5a524;
+  --font-head:"Space Grotesk","IBM Plex Sans",system-ui,sans-serif; --font-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark){
   :root{
-    --bg:#0f1318; --surface:#171c23; --surface-2:#1f262f; --border:#2d3541; --text:#e5eaf0; --muted:#98a3b2;
-    --accent:#5b93ff; --accent-soft:#1c2b45; --on-accent:#0b1220;
-    --normal:#62c98f; --normal-bg:#15301f; --extra:#f0a261; --extra-bg:#3a2616;
-    --danger:#ff7a7a; --danger-bg:#3b1b1b; --holiday:#c893f0; --holiday-bg:#2d1f3a;
-    --weekend-bg:#1b2129; --warn:#e6c15a; --warn-bg:#33290f;
-    --ch1:#4a8bf0; --ch2:#c87f3c;
+    --bg:#0e0f13; --surface:#16181d; --surface-2:#1f2128; --border:#2c2f38; --text:#ecedf2; --muted:#9a9ead;
+    --accent:#8b85f7; --accent-soft:#25234a; --on-accent:#0e0f13;
+    --normal:#a5a0ff; --normal-bg:#25234a; --extra:#f5a524; --extra-bg:#3a2a0e;
+    --danger:#ff7a7a; --danger-bg:#3b1b1b; --holiday:#4fd1c5; --holiday-bg:#12302d;
+    --weekend-bg:#1a1c22; --warn:#f5c060; --warn-bg:#33290f;
+    --ch1:#7c74f2; --ch2:#f5a524;
+    --brand:#0b0c0f; --brand-2:#1a1c22; --brand-line:#2c2f38;
     --shadow:none; color-scheme: dark;
   }
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
-h1{font-size:17px;margin:0;font-weight:650}
-h2{font-size:14px;margin:0 0 8px;font-weight:650}
+body{background:var(--bg);color:var(--text);font:14px/1.45 "IBM Plex Sans","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+h1{font-family:var(--font-head);font-size:17px;margin:0;font-weight:700;letter-spacing:-.01em}
+h2{font-family:var(--font-head);font-size:15px;margin:0 0 8px;font-weight:700}
 h3{font-size:15px;margin:0 0 8px}
 .muted{color:var(--muted)} .small{font-size:12px}
 .num{font-variant-numeric:tabular-nums}
@@ -50,19 +61,31 @@ input[type=checkbox]{width:16px;height:16px;padding:0;accent-color:var(--accent)
 .btn.ghost{border-color:transparent;background:transparent}
 .btn.ghost:hover{background:var(--surface-2)}
 
-.topbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+.topbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--brand);color:#ecedf2;border-bottom:1px solid var(--brand-line)}
+.topbar input{background:var(--brand-2);border-color:var(--brand-line);color:#fff}
+.topbar input::placeholder{color:#8f93a2}
+.topbar .btn{background:var(--brand-2);border-color:var(--brand-line);color:#ecedf2}
+.topbar .btn:hover{background:#2c2f38}
+.topbar .btn.primary{background:var(--amber);border-color:var(--amber);color:#16181d}
+.topbar .btn.stop{background:var(--danger);border-color:var(--danger);color:#fff}
+.topbar .running-info,.topbar .userbox{color:#a3a6b4}
+.brand-row{display:flex;align-items:center;gap:10px}
+.logo{width:28px;height:28px;flex:none;display:block}
+.wordmark{font-family:var(--font-head);font-weight:700;font-size:20px;letter-spacing:-.03em;line-height:1}
+.wordmark b{color:var(--amber);font-weight:700}
 .brand{display:flex;flex-direction:column}
 .timer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .timer input{width:170px}
 .timer #tDesc{width:210px}
-.clock{font-variant-numeric:tabular-nums;font-size:18px;font-weight:600;min-width:86px;text-align:center}
-.clock.running{color:var(--danger)}
+.clock{font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-size:18px;font-weight:600;min-width:96px;text-align:center}
+.clock.running{color:var(--amber)}
 .running-info{font-size:12px;color:var(--muted)}
 
 main{max-width:1400px;margin:0 auto;padding:10px 14px 88px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:14px;overflow-x:auto}
-.tabs button{border:0;background:none;padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent;color:var(--muted);font-weight:600}
-.tabs button.active{color:var(--accent);border-bottom-color:var(--accent)}
+.tabs button{border:0;background:none;padding:7px 14px;margin:6px 0;cursor:pointer;border-radius:999px;color:var(--muted);font-weight:600}
+.tabs button:hover{background:var(--surface-2)}
+.tabs button.active{background:var(--text);color:var(--bg)}
 .tab{display:none}
 .tab.active{display:block}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:11px 12px;box-shadow:var(--shadow);margin-bottom:10px}
@@ -79,7 +102,7 @@ main{max-width:1400px;margin:0 auto;padding:10px 14px 88px}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
 .kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:7px 10px}
 .kpi .lbl{font-size:12px;color:var(--muted)}
-.kpi .val{font-size:19px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.2}
+.kpi .val{font-family:var(--font-mono);font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
 .kpi .sub{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .kpi.normal .val{color:var(--normal)} .kpi.extra .val{color:var(--extra)}
 
@@ -149,7 +172,7 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
 .pend-grid .card{margin-bottom:0}
 .big{display:flex;gap:18px;flex-wrap:wrap;margin:4px 0 10px}
 .big div{font-variant-numeric:tabular-nums}
-.big .v{font-size:20px;font-weight:650}
+.big .v{font-family:var(--font-mono);font-size:20px;font-weight:600}
 .big .l{font-size:12px;color:var(--muted)}
 .v.falta{color:var(--danger)} .v.zero{color:var(--normal)} .v.extra{color:var(--extra)}
 .quick{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
@@ -161,7 +184,7 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
 .chat.closed ~ .chat-fab{display:flex}
 .avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none;background:var(--on-accent);color:var(--accent)}
 .chat-fab .avatar{width:30px;height:30px}
-.chat-head{padding:10px 12px;display:flex;align-items:center;gap:10px;background:var(--accent);color:var(--on-accent)}
+.chat-head{padding:10px 12px;display:flex;align-items:center;gap:10px;background:var(--brand);color:#ecedf2}
 .chat-head .who{flex:1;line-height:1.25}
 .chat-head .status{font-size:11px;opacity:.9}
 .chat-head .status::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#4ade80;margin-right:5px;vertical-align:1px}
@@ -200,7 +223,9 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
 .auth{position:fixed;inset:0;z-index:70;background:var(--bg);display:none;align-items:center;justify-content:center;padding:16px}
 .auth.show{display:flex}
 .auth-card{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:24px;box-shadow:var(--shadow)}
-.auth-card h1{font-size:20px;margin-bottom:4px}
+.auth-card h1{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.auth-card .logo{width:44px;height:44px}
+.auth-card .wordmark{font-size:34px}
 .auth-card form{display:flex;flex-direction:column;gap:12px;margin-top:16px}
 .auth-card label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
 .auth-card input{padding:9px 10px}
@@ -237,8 +262,8 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
 <body>
 <div class="auth" id="auth" role="dialog" aria-modal="true" aria-label="Acesso">
   <div class="auth-card">
-    <h1>Apontamento de Horas</h1>
-    <div class="muted small">Controle de horas por chamado</div>
+    <h1><svg class="logo" viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="26" fill="#16181D"/><rect x="20" y="20" width="36" height="36" rx="8" fill="#E7E6FF"/><rect x="64" y="20" width="36" height="36" rx="8" fill="#E7E6FF"/><rect x="20" y="64" width="36" height="36" rx="8" fill="#E7E6FF"/><rect x="64" y="64" width="36" height="36" rx="8" fill="#F5A524"/></svg><span class="wordmark">apontei<b>.</b></span></h1>
+    <div class="muted small">Apontamento de horas por chamado</div>
     <div data-view="loading"><p class="muted">Carregando seus dados…</p></div>
     <div data-view="login" hidden>
       <form id="loginForm" autocomplete="on">
@@ -252,7 +277,7 @@ td.lv-col input,.lv-chk input{width:17px;height:17px;cursor:pointer;vertical-ali
 <div id="banner" class="banner"></div>
 <header class="topbar">
   <div class="brand">
-    <h1>Apontamento de Horas</h1>
+    <h1 class="brand-row" aria-label="apontei."><svg class="logo" viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="26" fill="#16181D"/><rect x="20" y="20" width="36" height="36" rx="8" fill="#E7E6FF"/><rect x="64" y="20" width="36" height="36" rx="8" fill="#E7E6FF"/><rect x="20" y="64" width="36" height="36" rx="8" fill="#E7E6FF"/><rect x="64" y="64" width="36" height="36" rx="8" fill="#F5A524"/></svg><span class="wordmark">apontei<b>.</b></span></h1>
     <span id="runningInfo" class="running-info">Nenhum apontamento em andamento</span>
   </div>
   <div class="userbox">
@@ -1765,7 +1790,7 @@ function showAlertPop(title, body) {
   $('#alertPopBody').textContent = body;
   $('#alertPop').classList.add('show');
   try {
-    if (window.Notification && Notification.permission === 'granted') new Notification(title, { body, tag: 'fim-expediente' });
+    if (window.Notification && Notification.permission === 'granted') new Notification(title, { body, tag: 'fim-expediente', icon: 'icon-192.png' });
   } catch (e) {}
 }
 function alertCheck(force) {
@@ -2882,8 +2907,13 @@ function handleChat(raw) {
 
 
 /* ================= Novidades (changelog) ================= */
-const APP_VERSION = '7.5';
+const APP_VERSION = '7.6';
 const CHANGELOG = [
+  { v: '7.6', data: '30/11/2026', itens: [
+    'Nova identidade visual: o programa passa a se chamar apontei., com ícone próprio de blocos de hora (8 normais e 1 de excedente).',
+    'Cores novas: índigo para horas normais, âmbar para excedente e topo grafite. Títulos em Space Grotesk, textos em IBM Plex Sans e números em fonte mono.',
+    'Instalação como app no Edge ou no Chrome com nome e ícone próprios na barra de tarefas e no menu Iniciar.'
+  ] },
   { v: '7.5', data: '16/11/2026', itens: [
     'Chat faz contas: somas por intervalo ("de 03/11 até 13/11", "desde 01/11", "últimos 7 dias", quinzenas, semanas, meses), só normais ou só excedentes, médias, dias com mais horas, horas por dia, semana ou chamado, motivo do excedente e quantos dias foram trabalhados.',
     'Meta do mês pelo chat: quanto falta até hoje e no mês, e quantas horas por dia útil faltam para fechar.',
